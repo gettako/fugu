@@ -319,7 +319,13 @@ impl Engine {
 }
 
 async fn call(client: Client<Connector, Full<Bytes>>, request: Request<Full<Bytes>>) -> Verdict {
-    let answer = match client.request(request).await {
+    let mut answer = client.request(request.clone()).await;
+    // An engine that stops for another closes connections that a request was just sent on. The new
+    // one answers. Asking twice changes nothing.
+    if answer.as_ref().is_err_and(|e| !e.is_connect()) {
+        answer = client.request(request).await;
+    }
+    let answer = match answer {
         Ok(answer) => answer,
         Err(e) if e.is_connect() => return Verdict::Unavailable("cannot connect".into()),
         Err(e) => return Verdict::Unavailable(e.to_string()),

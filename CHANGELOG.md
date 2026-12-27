@@ -17,6 +17,8 @@ Fugu has no release yet. This is what the first one will hold so far.
 - **Two profiles.** `standard` blocks known holes, `strict` adds the OWASP Core Rule Set.
 - **Outages do not take the service down.** Requests pass while CrowdSec or Fugu is down. A verdict
   that takes too long is refused in block mode, so slowing Fugu down is not a way in.
+- **CrowdSec can be replaced without a gap.** Fugu asks again when the engine closes a connection
+  while a request is on its way.
 - **`fail_closed`** refuses requests while CrowdSec is down, for services that must never answer an
   unchecked one.
 - **REST APIs work with `strict`.** `PUT`, `PATCH` and `DELETE` are no longer refused.

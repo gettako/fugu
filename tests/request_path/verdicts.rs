@@ -3,7 +3,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tokio::{net::TcpListener, task::JoinSet, time::sleep};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    task::JoinSet,
+    time::sleep,
+};
 
 use crate::bench::{Bench, status};
 
@@ -231,6 +236,31 @@ async fn a_failing_engine_lets_requests_through_and_recovers() {
         events.contains(r#""action":"engine_up","count":1"#),
         "{events}"
     );
+}
+
+/// Another engine takes over: the old one closes the connection a request was just sent on.
+#[tokio::test]
+async fn an_engine_that_hangs_up_is_asked_again() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut request = [0; 4096];
+                let _ = stream.read(&mut request).await;
+                let _ = stream
+                    .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                    .await;
+                let _ = stream.read(&mut request).await;
+            });
+        }
+    });
+    let bench = Bench::with_engine(Arc::default(), address).await;
+    for _ in 0..6 {
+        assert_eq!(bench.get("block", "/evil").await, 403);
+    }
+    assert!(!bench.events().await.contains("engine_unavailable"));
 }
 
 #[tokio::test]
