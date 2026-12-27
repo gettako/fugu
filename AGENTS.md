@@ -61,6 +61,7 @@ Status: in development, without a release. Tako installs it on a node as an expe
 - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
 - The scope is optional. No capital letters and no final period in the subject.
 - One logical change per commit. Keep history linear, without merge commits.
+- No AI co-author or attribution trailers in commits or PRs.
 - The root commit, `initial commit`, is the only exception to the format.
 - A change that users notice gets a line in `CHANGELOG.md`, under `Unreleased`.
 - Commit finished, tested parts and push them to `main`; no pull request is needed for now.
