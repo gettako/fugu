@@ -56,6 +56,8 @@ async fn ten_attacks_ban_an_address_from_that_service_only() {
     assert_eq!(events[10]["client_ip"], "192.0.2.1");
     assert_eq!(events[10]["detail"], "192.0.2.1 for 240 minutes");
     assert!(page.contains(events[10]["id"].as_str().unwrap()));
+    assert!(page.contains("Your address is blocked for now"), "{page}");
+    assert!(page.contains("Blocked until"), "{page}");
 }
 
 #[tokio::test]

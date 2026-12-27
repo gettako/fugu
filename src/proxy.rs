@@ -35,7 +35,7 @@ use crate::{
     engine::{Engine, Question, Verdict},
     headers::{ask_for_websocket, client_ip, frame, is_text, is_websocket, strip_hop_by_hop},
     log::{self, Event, Log, RequestInfo},
-    page,
+    page::{self, Visitor, Why},
     policy::{self, Mode, Policy, Profile, Service},
 };
 
@@ -151,18 +151,19 @@ impl Fugu {
 
         let client_ip = client_ip(request.headers(), peer, &policy);
         let inspect = service.mode != Mode::Off && !policy::contains(&service.allow, client_ip);
+        let visitor = Visitor::new(client_ip, request.headers(), policy.branding);
         // A proxy's own address stands for many visitors.
         let ban = service
             .ban
             .filter(|_| inspect && !policy::contains(&policy.trusted_proxies, client_ip));
         if ban.is_some()
             && service.mode == Mode::Block
-            && let Some(id) = self.bans.find(&name, client_ip, Instant::now())
+            && let Some((id, left)) = self.bans.find(&name, client_ip, Instant::now())
         {
-            return self.refuse(StatusCode::FORBIDDEN, &id, client_ip, request.into_body());
+            return self.refuse(Why::Banned(left), &id, &visitor, request.into_body());
         }
         let websocket = is_websocket(request.headers());
-        let visitor = websocket.then(|| hyper::upgrade::on(&mut request));
+        let upgrade = websocket.then(|| hyper::upgrade::on(&mut request));
         strip_hop_by_hop(request.headers_mut());
         request.headers_mut().remove(SERVICE_HEADER);
         request.headers_mut().remove(BACKEND_HEADER);
@@ -198,8 +199,8 @@ impl Fugu {
                 None
             };
             if let Some(why) = unchecked {
-                if let Some((status, id)) = self.pass_over(why, service.mode, info) {
-                    return self.refuse(status, &id, client_ip, body.into_rest());
+                if let Some((why, id)) = self.pass_over(why, service.mode, info) {
+                    return self.refuse(why, &id, &visitor, body.into_rest());
                 }
             } else {
                 let question = Question {
@@ -211,8 +212,8 @@ impl Fugu {
                     body: inspected,
                     exclude: service.excluded(path.path()),
                 };
-                if let Some((status, id)) = self.judge(service, ban, question, info).await {
-                    return self.refuse(status, &id, client_ip, body.into_rest());
+                if let Some((why, id)) = self.judge(service, ban, question, info).await {
+                    return self.refuse(why, &id, &visitor, body.into_rest());
                 }
             }
             body
@@ -230,7 +231,7 @@ impl Fugu {
         if websocket {
             ask_for_websocket(forward.headers_mut());
         }
-        self.forward(forward, visitor, &name).await
+        self.forward(forward, upgrade, &name, &visitor).await
     }
 
     /// The next of the backends the route names. One wrong address makes the whole list wrong.
@@ -250,7 +251,7 @@ impl Fugu {
         Some(backends.swap_remove(turn))
     }
 
-    /// Returns the status and id of the refusal, or `None` when the request may pass. The id is empty
+    /// Returns the reason and id of the refusal, or `None` when the request may pass. The id is empty
     /// when the log has no line for it.
     async fn judge(
         &self,
@@ -258,7 +259,7 @@ impl Fugu {
         ban: Option<Duration>,
         question: Question<'_>,
         info: RequestInfo,
-    ) -> Option<(StatusCode, String)> {
+    ) -> Option<(Why, String)> {
         let engine = match service.profile {
             Profile::Standard => &self.engines.standard,
             Profile::Strict => self
@@ -286,26 +287,22 @@ impl Fugu {
             .filter(|_| matches!(verdict, Verdict::Block(_)))
             .map(|value| log::cut(lossy(Some(value)), log::MAX_USER_AGENT));
         let ban = ban.filter(|_| matches!(verdict, Verdict::Block(_)));
-        let (action, status, detail) = match verdict {
-            Verdict::Block(_) if block => ("blocked", Some(StatusCode::FORBIDDEN), None),
+        let (action, refusal, detail) = match verdict {
+            Verdict::Block(_) if block => ("blocked", Some(Why::Blocked), None),
             Verdict::Block(_) => ("would_block", None, None),
             // Letting a slow request through would make padding the body a way in.
-            Verdict::Timeout if block => (
-                "engine_timeout_blocked",
-                Some(StatusCode::SERVICE_UNAVAILABLE),
-                None,
-            ),
+            Verdict::Timeout if block => ("engine_timeout_blocked", Some(Why::Unchecked), None),
             Verdict::Timeout => ("engine_timeout", None, None),
             Verdict::Unavailable(why) if closed => (
                 "engine_unavailable_blocked",
-                Some(StatusCode::SERVICE_UNAVAILABLE),
+                Some(Why::Unchecked),
                 Some(why),
             ),
             Verdict::Unavailable(why) => ("engine_unavailable", None, Some(why)),
             Verdict::Allow if info.body_truncated => ("body_truncated", None, None),
             // Skipped requests are counted and reported once the engine is back.
             Verdict::Skipped if closed => {
-                return Some((StatusCode::SERVICE_UNAVAILABLE, String::new()));
+                return Some((Why::Unchecked, String::new()));
             }
             Verdict::Allow | Verdict::Skipped => return None,
         };
@@ -317,7 +314,7 @@ impl Fugu {
             request: Some(info),
             query,
             user_agent,
-            status: status.map(|s| s.as_u16()),
+            status: refusal.map(|why| why.status().as_u16()),
             rules,
             engine_ms: Some(started.elapsed().as_millis() as u64),
             detail,
@@ -326,31 +323,18 @@ impl Fugu {
         if let Some((length, info)) = banned {
             self.count(block, length, info);
         }
-        status.map(|status| (status, id))
+        refusal.map(|why| (why, id))
     }
 
     /// Reports a request that the engine is not asked about, and refuses it in block mode.
-    fn pass_over(
-        &self,
-        why: Unchecked,
-        mode: Mode,
-        info: RequestInfo,
-    ) -> Option<(StatusCode, String)> {
+    fn pass_over(&self, why: Unchecked, mode: Mode, info: RequestInfo) -> Option<(Why, String)> {
         let id = Ulid::generate().to_string();
         let block = mode == Mode::Block;
-        let (status, blocked, passed) = match why {
-            Unchecked::MemoryFull => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "memory_full_blocked",
-                "memory_full",
-            ),
-            Unchecked::TooLarge => (
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "body_too_large_blocked",
-                "body_too_large",
-            ),
+        let (refusal, blocked, passed) = match why {
+            Unchecked::MemoryFull => (Why::Unchecked, "memory_full_blocked", "memory_full"),
+            Unchecked::TooLarge => (Why::TooLarge, "body_too_large_blocked", "body_too_large"),
         };
-        let status = block.then_some(status);
+        let refusal = block.then_some(refusal);
         self.log.write(Event {
             id: Some(id.clone()),
             action: if block { blocked } else { passed },
@@ -358,17 +342,17 @@ impl Fugu {
                 body_inspected_bytes: 0,
                 ..info
             }),
-            status: status.map(|s| s.as_u16()),
+            status: refusal.map(|why| why.status().as_u16()),
             ..Event::default()
         });
-        status.map(|status| (status, id))
+        refusal.map(|why| (why, id))
     }
 
     /// Answers with the block page.
-    fn refuse(&self, status: StatusCode, id: &str, client_ip: IpAddr, rest: Incoming) -> Reply {
+    fn refuse(&self, why: Why, id: &str, visitor: &Visitor, rest: Incoming) -> Reply {
         if !rest.is_end_stream() {
             // Closing on a sender that is still busy would lose the refusal on the way.
-            let mut share = self.budget.share(client_ip, 0);
+            let mut share = self.budget.share(visitor.ip, 0);
             let patience = if share.hold(0) {
                 READ_BODY
             } else {
@@ -379,7 +363,7 @@ impl Fugu {
                 drop(share);
             });
         }
-        page::refuse(status, id, client_ip).map(|page| Either::Left(Full::new(Bytes::from(page))))
+        answer(why, id, visitor)
     }
 
     /// Counts a match towards a ban of the visitor.
@@ -405,24 +389,25 @@ impl Fugu {
     async fn forward(
         &self,
         request: Request<Replay>,
-        visitor: Option<OnUpgrade>,
+        upgrade: Option<OnUpgrade>,
         name: &str,
+        visitor: &Visitor,
     ) -> Reply {
         let mut response = match self.backends.request(request).await {
             Ok(response) => response,
             Err(e) => {
                 self.log.note("backend_error", format!("{name}: {e}"));
-                return plain(StatusCode::BAD_GATEWAY);
+                return answer(Why::Unreachable, "", visitor);
             }
         };
         if response.status() == StatusCode::SWITCHING_PROTOCOLS {
-            let Some(visitor) = visitor else {
+            let Some(upgrade) = upgrade else {
                 self.log
                     .note("backend_error", format!("{name}: upgrade nobody asked for"));
                 return plain(StatusCode::BAD_GATEWAY);
             };
             let backend = hyper::upgrade::on(&mut response);
-            tokio::spawn(tunnel(visitor, backend));
+            tokio::spawn(tunnel(upgrade, backend));
             strip_hop_by_hop(response.headers_mut());
             ask_for_websocket(response.headers_mut());
         } else {
@@ -508,6 +493,10 @@ fn lossy(value: Option<&HeaderValue>) -> String {
     value.map_or_else(String::new, |v| {
         String::from_utf8_lossy(v.as_bytes()).into_owned()
     })
+}
+
+fn answer(why: Why, id: &str, visitor: &Visitor) -> Reply {
+    page::answer(why, id, visitor).map(|page| Either::Left(Full::new(Bytes::from(page))))
 }
 
 fn plain(status: StatusCode) -> Reply {

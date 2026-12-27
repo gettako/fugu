@@ -38,6 +38,7 @@ Only Traefik should be able to reach Fugu: it trusts the headers Traefik sets.
 | --- | --- | --- |
 | `revision` | required | A number that appears in each event |
 | `trusted_proxies` | none | Proxies in front of Traefik, such as a CDN, when finding the visitor's address |
+| `branding` | `true` | Whether the [pages](#pages) name Fugu and Tako |
 | `backend` | from the route | `http://host:port` of the service. Without it the route has to name it, see [Traefik](#traefik) |
 | `mode` | `monitor` | `off`, `monitor` (only report) or `block` |
 | `profile` | `standard` | `standard` or `strict` |
@@ -50,6 +51,32 @@ Only Traefik should be able to reach Fugu: it trusts the headers Traefik sets.
 
 `trusted_proxies` only works if Traefik passes the proxy's `X-Forwarded-For` on, which needs
 `forwardedHeaders.trustedIPs` on its entry point.
+
+### Pages
+
+A visitor whose request is refused, or whose service does not answer, gets a page with the status, a
+reason and what to send to the site owner. It never says which rule matched. A client that asks for
+`application/json` ahead of `text/html` gets the same as JSON:
+
+```json
+{
+  "status": 403,
+  "state": "blocked",
+  "error": "This request was blocked. If this is a mistake, send these details to the site owner.",
+  "ip": "192.0.2.7",
+  "request_id": "01MAVQNGM4TPEQ0NK0BCSMP17M"
+}
+```
+
+| `state` | Status | Also has |
+| --- | --- | --- |
+| `blocked` | `403` | |
+| `banned` | `403` | `until`, when the ban ends |
+| `too_large` | `413` | |
+| `unchecked` | `503` | no `request_id` when the request was not logged |
+| `unreachable` | `502` | `domain` and `time` instead of `ip` and `request_id` |
+
+`request_id` is the `id` of the event.
 
 ### Exclusions
 
@@ -114,8 +141,8 @@ Fugu writes JSON lines to stdout.
 | `body_too_large` | yes and unchecked, monitor mode |
 | `body_truncated` | yes, only the first 128 KB were inspected |
 
-A ban is logged once, when it begins. The requests it refuses are not logged; their block page shows
-the `id` of the ban.
+A ban is logged once, when it begins. The requests it refuses are not logged; their page shows the
+`id` of the ban and when it ends.
 
 `rules` lists what matched, with the names of the fields and never their content:
 

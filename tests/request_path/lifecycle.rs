@@ -39,6 +39,9 @@ async fn a_missing_backend_gives_502() {
         .handle
         .apply(serde_json::from_str(policy).unwrap())
         .unwrap();
-    assert_eq!(bench.get("a", "/").await, 502);
+    let json = "Accept: application/json\r\n";
+    let answer = bench.send("a", "GET /", json, b"").await;
+    assert_eq!(status(&answer), 502);
+    assert!(answer.contains(r#""state":"unreachable""#), "{answer}");
     assert!(bench.events().await.contains("backend_error"));
 }

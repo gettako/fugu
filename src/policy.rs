@@ -15,6 +15,9 @@ pub struct Policy {
     /// Proxies in front of Traefik, such as a CDN. Their `X-Forwarded-For` entries are skipped.
     #[serde(default)]
     pub trusted_proxies: Vec<IpNet>,
+    /// Names Tako on the pages for visitors.
+    #[serde(default = "yes")]
+    pub branding: bool,
     pub services: HashMap<String, Service>,
 }
 
@@ -87,6 +90,10 @@ impl Service {
 
 pub fn contains(nets: &[IpNet], ip: IpAddr) -> bool {
     nets.iter().any(|net| net.contains(&ip))
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn backend<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uri>, D::Error> {

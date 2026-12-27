@@ -13,5 +13,7 @@ node -e '
 const { readFileSync, writeFileSync } = require("fs")
 const [css, out] = process.argv.slice(1)
 const page = readFileSync("page.html", "utf8")
-writeFileSync(out, page.replace("{style}", () => readFileSync(css, "utf8").trim()))
+const font = (_, name) => `data:font/woff2;base64,${readFileSync(`fonts/${name}.woff2`, "base64")}`
+const style = readFileSync(css, "utf8").trim().replace(/\{([a-z]+(?:-[a-z]+)+|iosevka)\}/g, font)
+writeFileSync(out, page.replace("{style}", () => style))
 ' "$work/out.css" ../src/page.html

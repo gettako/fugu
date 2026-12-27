@@ -32,6 +32,7 @@ A timeout must not fail open: padding the body is enough to cause one, which mak
 - **Waits** all have a limit: engine, backend headers, idle connections.
 - **Events** hold the path. Only a request that matched a rule adds its user agent, and its query
   through `log::shown`, which leaves out credentials. Never store bodies, cookies, auth headers or matched values.
-- **Block pages** show a reference id and no rule details.
+- **Pages and JSON answers** show a request id and no rule details. Nothing a visitor sent goes into
+  them unchecked.
 
 For each fail-policy row a change touches, add a test that breaks when the row is violated.

@@ -24,8 +24,11 @@ Fugu has no release yet. This is what the first one will hold so far.
 - **Events as JSON lines** name the rules that matched. They hold the query
   and user agent of a request that matched, without passwords and tokens, and never bodies, cookies or
   auth headers.
-- **A block page** shows the status, the visitor's address and a code to send to the site owner, and
-  never the rule. It fits phones, follows the light or dark theme and loads nothing else.
+- **A page for each refusal** shows the status, the visitor's address and a request ID to send to the
+  site owner, and never the rule. A ban says when it ends, and a service that does not answer has a
+  page too. They fit phones, follow the light or dark theme and load nothing else.
+- **Programs get JSON** instead of the page when they ask for it.
+- **`branding`** in the policy leaves the names Fugu and Tako off the pages.
 - **Exclusions** switch a rule off for one path of one service.
 - **Bans** shut out an address after 10 matches in a minute. Off by default, set per service.
 - **Limits on memory.** Requests that are sending a body share 64 MB, with 8 MB for each visitor.

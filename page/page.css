@@ -4,8 +4,21 @@
 @import "tailwindcss/utilities" layer(utilities) source(none);
 @source "./page.html";
 
+/* Trimmed to the characters the page uses: letters, and what an address or an id is made of. */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 400 600;
+  src: url("{plus-jakarta-sans}");
+}
+@font-face {
+  font-family: "Iosevka";
+  src: url("{iosevka}");
+}
+
 /* The brand's themes "shallows" and "deep". */
 @theme static {
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "Iosevka", ui-monospace, Menlo, Consolas, monospace;
   --color-sea: #eef3f4;
   --color-ink: #0f2433;
   --color-soft: #4f6670;

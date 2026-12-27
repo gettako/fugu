@@ -37,10 +37,10 @@ impl Entry {
 }
 
 impl Bans {
-    /// The id of the ban this address is under.
-    pub fn find(&self, service: &str, ip: IpAddr, now: Instant) -> Option<String> {
+    /// The id of the ban this address is under, and how much longer it lasts.
+    pub fn find(&self, service: &str, ip: IpAddr, now: Instant) -> Option<(String, Duration)> {
         match self.0.lock().unwrap().get(&key(service, ip)) {
-            Some(entry @ Entry::Banned { id, .. }) if !entry.over(now) => Some(id.clone()),
+            Some(Entry::Banned { until, id }) if now < *until => Some((id.clone(), *until - now)),
             _ => None,
         }
     }
@@ -123,7 +123,7 @@ mod tests {
         assert!(hits(&bans, "192.0.2.1", 1, tenth));
         assert!(!hits(&bans, "192.0.2.1", 20, tenth), "banned twice");
         let at = |now| bans.find("shop", ip("192.0.2.1"), now);
-        assert_eq!(at(tenth + HOUR - WINDOW).as_deref(), Some("id"));
+        assert_eq!(at(tenth + HOUR - WINDOW), Some(("id".into(), WINDOW)));
         assert_eq!(at(tenth + HOUR), None);
         assert!(!hits(&bans, "192.0.2.1", 9, tenth + HOUR), "starts anew");
         assert!(hits(&bans, "192.0.2.1", 1, tenth + HOUR));

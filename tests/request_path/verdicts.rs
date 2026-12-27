@@ -255,7 +255,7 @@ async fn a_service_that_fails_closed_refuses_while_the_engine_is_down() {
     let answer = bench.send("closed", "GET /", "", b"").await;
     assert_eq!(status(&answer), 503, "the open breaker let it through");
     assert!(answer.contains("retry-after"), "{answer}");
-    assert!(answer.contains("></dd>"), "an id that is in no log");
+    assert!(!answer.contains("Request ID"), "an id that is in no log");
     assert_eq!(bench.get("block", "/").await, 200, "another service");
     assert_eq!(bench.get("closed-monitor", "/").await, 200, "monitor mode");
     assert_eq!(bench.backend.calls(), 2);
