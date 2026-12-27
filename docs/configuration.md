@@ -135,8 +135,12 @@ These are fixed and need no setting. What Fugu lets through or wrongly refuses i
 | Inspected part of a body | 128 KB | The rest passes unseen, with a `body_truncated` event |
 | Headers of a request | 32 KB | `431` |
 | Time for a verdict | 150 ms | `503` in block mode |
-| Requests with CrowdSec at once | 16, and 3 per visitor | They wait, within the time for a verdict |
+| Requests with CrowdSec at once, for each profile | 8, and 3 per visitor | They wait for a place |
+| Large requests with CrowdSec at once | 2 with `strict` | They wait for a place |
+| Time to wait for a place, part of the time for a verdict | 75 ms | `503` in block mode |
 | Memory for requests that are sending a body | 64 MB, and 8 MB per visitor | `503` in block mode |
+
+A request is large when its address, cookies and inspected body have 2 KB or more together.
 
 A body without a `Content-Type` is not searched by CrowdSec's rules. An application that reads such
 a body anyway, for example as JSON, must refuse it itself.

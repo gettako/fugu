@@ -26,7 +26,9 @@ Fugu has no release yet. This is what the first one will hold so far.
 - **Exclusions** switch a rule off for one path of one service.
 - **Bans** shut out an address after 10 matches in a minute. Off by default, set per service.
 - **Limits on memory.** Requests that are sending a body share 64 MB, with 8 MB for each visitor.
-- **CrowdSec gets 16 requests at once**, and 3 from one visitor.
+- **CrowdSec gets 8 requests at once**, and 3 from one visitor. A request that waits too long for its
+  place is refused in block mode, so CrowdSec works on answers that still arrive in time.
+- **Large requests cannot block small ones** with `strict`.
 - **Routes can name the backends** of a service in `X-Fugu-Backend`, so that a new container needs no
   new policy.
 - **The CrowdSec configuration Fugu needs** in `crowdsec/`. It goes into CrowdSec's own image, v1.8.3 or

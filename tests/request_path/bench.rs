@@ -13,7 +13,13 @@ use std::{
 };
 
 use bytes::Bytes;
-use fugu::{Engines, Fugu, engine::Engine, log::Log, policy::Policy, serve};
+use fugu::{
+    Engines, Fugu,
+    engine::Engine,
+    log::Log,
+    policy::{Policy, Profile},
+    serve,
+};
 use http_body_util::{BodyExt, Full};
 use hyper::{
     HeaderMap, Request, Response, StatusCode, body::Incoming, header::HeaderValue,
@@ -174,12 +180,24 @@ impl Bench {
         Self::with_engine(seen, address).await
     }
 
+    /// With a service `strict` too.
+    pub async fn with_strict() -> Self {
+        let seen = Arc::<Seen>::default();
+        let address = engine(seen.clone()).await;
+        Self::start(seen, address, true).await
+    }
+
     pub async fn with_engine(engine: Arc<Seen>, engine_address: SocketAddr) -> Self {
+        Self::start(engine, engine_address, false).await
+    }
+
+    async fn start(engine: Arc<Seen>, engine_address: SocketAddr, strict: bool) -> Self {
         let backend_seen = Arc::<Seen>::default();
         let backend_address = backend(backend_seen.clone()).await;
-        let policy: Policy = serde_json::from_str(
+        let mut policy: Policy = serde_json::from_str(
             &r#"{"revision": 7, "trusted_proxies": ["198.51.100.0/24"], "services": {
                 "block": {"backend": "http://B", "mode": "block"},
+                "strict": {"backend": "http://B", "mode": "block", "profile": "strict"},
                 "monitor": {"backend": "http://B"},
                 "closed": {"backend": "http://B", "mode": "block", "fail_closed": true},
                 "closed-monitor": {"backend": "http://B", "fail_closed": true},
@@ -197,16 +215,23 @@ impl Bench {
         )
         .unwrap();
 
+        if !strict {
+            policy.services.remove("strict");
+        }
+
         let lines = Lines::default();
         let log = Arc::new(Log::new(lines.clone()));
-        let engines = Engines {
-            standard: Engine::new(
-                "standard",
+        let ask = |profile| {
+            Engine::new(
+                profile,
                 format!("http://{engine_address}/").parse().unwrap(),
                 HeaderValue::from_static("secret-key"),
                 log.clone(),
-            ),
-            strict: None,
+            )
+        };
+        let engines = Engines {
+            standard: ask(Profile::Standard),
+            strict: strict.then(|| ask(Profile::Strict)),
         };
         let handle = Arc::new(Fugu::new(policy, engines, log).unwrap());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

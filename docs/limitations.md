@@ -57,6 +57,9 @@ Start every service in `monitor` and look at its events before you switch to `bl
 - **Two more programs on each node** with a protected service. CrowdSec takes far more memory than
   Fugu. Keep at least 512 MB of memory free, better 2 GB. Measured on a desktop with 12 cores, not on
   a small server: see [Testing](TESTING.md).
+- **Refused requests when it is full.** A request that finds no place with CrowdSec within 75 ms gets
+  `503` in block mode. With `strict`, only 2 large requests are checked at once, so large forms are
+  the first to be refused.
 - **Time.** Each checked request waits for a verdict, up to 150 ms in block mode before it is refused.
 - **Personal data.** Events hold visitor addresses and paths. CrowdSec's own alerts also hold query
   values and matched text, for 7 days.

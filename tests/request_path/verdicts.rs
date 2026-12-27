@@ -1,4 +1,7 @@
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use tokio::{net::TcpListener, task::JoinSet, time::sleep};
 
@@ -122,35 +125,87 @@ async fn a_timeout_is_not_a_way_in() {
     assert!(!bench.events().await.contains("engine_down"));
 }
 
+/// Sends the request three times at once. Nobody gets a verdict in time.
+async fn flood(bench: &Arc<Bench>, service: &'static str, line: &str, more: &str, body: &str) {
+    let mut requests = JoinSet::new();
+    for _ in 0..3 {
+        let bench = bench.clone();
+        let (line, more, body) = (line.to_owned(), more.to_owned(), body.to_owned());
+        requests.spawn(async move { bench.send(service, &line, &more, body.as_bytes()).await });
+    }
+    for answer in requests.join_all().await {
+        assert_eq!(status(&answer), 503);
+    }
+}
+
+fn from(visitor: usize) -> String {
+    format!("X-Forwarded-For: 192.0.2.{visitor}\r\n")
+}
+
 /// CrowdSec goes on with a request after Fugu stopped waiting. Without a limit they pile up there,
 /// in its memory and ahead of everybody else.
 #[tokio::test]
 async fn slow_requests_do_not_pile_up_in_the_engine() {
     let bench = Arc::new(Bench::new().await);
-    let flood = async |from: u8, count: usize| {
-        let mut requests = JoinSet::new();
-        for _ in 0..count {
-            let bench = bench.clone();
-            let header = format!("X-Forwarded-For: 192.0.2.{from}\r\n");
-            requests.spawn(async move { bench.send("block", "GET /slow", &header, b"").await });
-        }
-        for answer in requests.join_all().await {
-            assert_eq!(status(&answer), 503);
-        }
-    };
-    flood(1, 20).await;
+    for _ in 0..4 {
+        flood(&bench, "block", "GET /slow", &from(1), "").await;
+    }
     assert_eq!(bench.engine.calls(), 3, "one visitor has more than a share");
-    let other = "X-Forwarded-For: 192.0.2.200\r\n";
-    let answer = bench.send("block", "GET /", other, b"").await;
+    let answer = bench.send("block", "GET /", &from(200), b"").await;
     assert_eq!(status(&answer), 200, "another visitor has to wait");
 
-    for visitor in 2..12 {
-        flood(visitor, 3).await;
+    for visitor in 2..8 {
+        flood(&bench, "block", "GET /slow", &from(visitor), "").await;
     }
-    assert!(bench.engine.calls() <= 17, "{}", bench.engine.calls());
+    assert_eq!(bench.engine.calls(), 9, "8 are slow and one was answered");
 
     sleep(Duration::from_millis(2100)).await;
     assert_eq!(bench.get("block", "/evil").await, 403, "a place was lost");
+}
+
+/// A request that gets its place late leaves the engine no time to answer. It would work for nobody.
+#[tokio::test]
+async fn a_request_that_waited_too_long_is_not_checked() {
+    let bench = Arc::new(Bench::new().await);
+    for visitor in 1..4 {
+        flood(&bench, "block", "GET /slow", &from(visitor), "").await;
+    }
+    assert_eq!(bench.engine.calls(), 8);
+    let started = Instant::now();
+    let answer = bench.send("block", "GET /", &from(200), b"").await;
+    let waited = started.elapsed();
+    assert_eq!(status(&answer), 503);
+    assert!(waited < Duration::from_millis(130), "{waited:?}");
+    let answer = bench.send("monitor", "GET /", &from(200), b"").await;
+    assert_eq!(status(&answer), 200, "monitor mode never refuses");
+    assert_eq!(bench.engine.calls(), 8);
+}
+
+/// With the strict profile, each kilobyte that the rules read takes milliseconds.
+#[tokio::test]
+async fn large_requests_leave_places_for_the_others() {
+    let long = "a".repeat(2048);
+    for (line, more, body) in [
+        (
+            "POST /slow",
+            format!("Content-Length: {}\r\n", long.len()),
+            &*long,
+        ),
+        (&*format!("GET /slow?{long}"), String::new(), ""),
+        ("GET /slow", format!("Cookie: {long}\r\n"), ""),
+    ] {
+        let bench = Arc::new(Bench::with_strict().await);
+        for visitor in 1..5 {
+            flood(&bench, "strict", line, &(from(visitor) + &more), body).await;
+        }
+        assert_eq!(bench.engine.calls(), 2, "{line:.12}");
+        let answer = bench.send("strict", "GET /", &from(200), b"").await;
+        assert_eq!(status(&answer), 200, "{line:.12} holds up a small request");
+
+        // The standard rules are quick, so size does not matter there.
+        flood(&bench, "block", line, &(from(9) + &more), body).await;
+        assert_eq!(bench.engine.calls(), 6);
+    }
 }
 
 #[tokio::test]

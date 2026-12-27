@@ -1,6 +1,12 @@
 use std::{env, future::pending, path::PathBuf, process::ExitCode, sync::Arc};
 
-use fugu::{Engines, Fugu, engine::Engine, log::Log, policy::Policy, serve};
+use fugu::{
+    Engines, Fugu,
+    engine::Engine,
+    log::Log,
+    policy::{Policy, Profile},
+    serve,
+};
 use hyper::{Uri, header::HeaderValue};
 use tokio::{
     net::TcpListener,
@@ -26,17 +32,21 @@ async fn run() -> Result<(), String> {
     key.set_sensitive(true);
 
     let log = Arc::new(Log::new(std::io::stdout()));
-    let engine = |name, variable, value: String| {
+    let engine = |profile, variable, value: String| {
         let uri: Uri = value.parse().map_err(|e| format!("{variable}: {e}"))?;
         if uri.scheme_str() != Some("http") {
             return Err(format!("{variable} must start with http://"));
         }
-        Ok(Engine::new(name, uri, key.clone(), log.clone()))
+        Ok(Engine::new(profile, uri, key.clone(), log.clone()))
     };
     let engines = Engines {
-        standard: engine("standard", "FUGU_APPSEC_URL", required("FUGU_APPSEC_URL")?)?,
+        standard: engine(
+            Profile::Standard,
+            "FUGU_APPSEC_URL",
+            required("FUGU_APPSEC_URL")?,
+        )?,
         strict: var("FUGU_APPSEC_STRICT_URL")
-            .map(|value| engine("strict", "FUGU_APPSEC_STRICT_URL", value))
+            .map(|value| engine(Profile::Strict, "FUGU_APPSEC_STRICT_URL", value))
             .transpose()?,
     };
     let fugu = Arc::new(Fugu::new(Policy::load(&path)?, engines, log.clone())?);

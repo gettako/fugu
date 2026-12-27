@@ -26,6 +26,7 @@ use crate::{
     ban::who,
     connect::Connector,
     log::{Event, Log},
+    policy::Profile,
     rules::{self, Rule},
 };
 
@@ -37,7 +38,14 @@ const MAX_ANSWER: usize = 64 * 1024;
 
 /// The engine goes on with a request after nobody waits for it any more, and keeps the others in its
 /// memory. So only this many are with it, and the rest wait here.
-const AT_ONCE: usize = 16;
+const AT_ONCE: usize = 8;
+/// How long a request may wait for its place. Half of the budget is left for the engine: with less,
+/// a full queue makes it work on answers that come too late for everybody.
+const QUEUE: Duration = Duration::from_millis(75);
+/// With the strict profile, the engine needs milliseconds for each kilobyte of these requests. Only a
+/// few are with it at once, so they cannot take the places of all others.
+const LARGE: usize = 2048;
+const LARGE_AT_ONCE: usize = 2;
 /// One less than the engine works on at the same time, so one visitor cannot stop it for all others.
 const PER_VISITOR: usize = 3;
 /// When to stop counting on an answer.
@@ -71,6 +79,14 @@ pub struct Question<'a> {
     pub exclude: String,
 }
 
+impl Question<'_> {
+    /// Bytes in the parts that many rules read. The other headers take little time.
+    fn size(&self) -> usize {
+        let cookies = self.headers.get_all(header::COOKIE).iter();
+        self.uri.len() + self.body.len() + cookies.map(HeaderValue::len).sum::<usize>()
+    }
+}
+
 pub struct Engine {
     name: &'static str,
     uri: Uri,
@@ -83,6 +99,8 @@ pub struct Engine {
 
 struct Places {
     all: Arc<Semaphore>,
+    /// Only with the strict profile.
+    large: Option<Arc<Semaphore>>,
     visitors: Mutex<HashMap<IpAddr, Arc<Semaphore>>>,
 }
 
@@ -95,7 +113,7 @@ struct Place {
 }
 
 impl Places {
-    async fn take(self: &Arc<Self>, ip: IpAddr) -> Place {
+    async fn take(self: &Arc<Self>, ip: IpAddr, size: usize) -> Place {
         let visitor = who(ip);
         let own = self
             .visitors
@@ -108,9 +126,13 @@ impl Places {
             places: self.clone(),
             visitor,
             own: Some(own.clone()),
-            held: Vec::with_capacity(2),
+            held: Vec::with_capacity(3),
         };
-        for places in [own, self.all.clone()] {
+        let large = self.large.clone().filter(|_| size >= LARGE);
+        for places in [Some(own), large, Some(self.all.clone())]
+            .into_iter()
+            .flatten()
+        {
             let permit = places.acquire_owned().await.expect("never closed");
             place.held.push(permit);
         }
@@ -141,11 +163,15 @@ struct Breaker {
 }
 
 impl Engine {
-    pub fn new(name: &'static str, uri: Uri, key: HeaderValue, log: Arc<Log>) -> Self {
+    pub fn new(profile: Profile, uri: Uri, key: HeaderValue, log: Arc<Log>) -> Self {
         let client = Client::builder(TokioExecutor::new())
             .pool_timer(TokioTimer::new())
             .pool_idle_timeout(Duration::from_secs(30))
             .build(Connector(CONNECT));
+        let (name, large) = match profile {
+            Profile::Standard => ("standard", None),
+            Profile::Strict => ("strict", Some(Arc::new(Semaphore::new(LARGE_AT_ONCE)))),
+        };
         Self {
             name,
             uri,
@@ -154,6 +180,7 @@ impl Engine {
             breaker: Mutex::default(),
             places: Arc::new(Places {
                 all: Arc::new(Semaphore::new(AT_ONCE)),
+                large,
                 visitors: Mutex::default(),
             }),
             log,
@@ -171,7 +198,10 @@ impl Engine {
         // A timeout never counts as a failure. If it did, a few slow requests would open the
         // breaker and let everything after them through.
         let verdict = timeout(BUDGET, async {
-            let place = self.places.take(question.client_ip).await;
+            let place = self.places.take(question.client_ip, question.size());
+            let Ok(place) = timeout(QUEUE, place).await else {
+                return Verdict::Timeout;
+            };
             let call = call(self.client.clone(), self.request(question, uri));
             // On its own, because the place is taken until the engine is done.
             let answer = tokio::spawn(async move {
