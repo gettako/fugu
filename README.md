@@ -1,8 +1,6 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/svg/lockup-horizontal/fugu-lockup-horizontal-dark.svg" />
-    <img src="brand/svg/lockup-horizontal/fugu-lockup-horizontal-light.svg" alt="Fugu" width="212" />
-  </picture>
+  <img src="brand/png/lockup-horizontal/light/fugu-lockup-horizontal-light-h128.png#gh-light-mode-only" alt="Fugu" width="212" />
+  <img src="brand/png/lockup-horizontal/dark/fugu-lockup-horizontal-dark-h128.png#gh-dark-mode-only" alt="Fugu" width="212" />
 </p>
 
 <p align="center"><strong>Friendly until threatened.</strong></p>
@@ -48,10 +46,8 @@
 ## How it works
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works/how-it-works-dark.gif" />
-    <img src="docs/assets/how-it-works/how-it-works-light.gif" width="806" alt="Animation: a visitor's request passes Traefik and Fugu, which asks CrowdSec and lets it in. An attacker's SQL injection is flagged by CrowdSec and Fugu answers 403. When Fugu is down, Traefik sends traffic around it to the service, unchecked." />
-  </picture>
+  <img src="docs/assets/how-it-works/how-it-works-light.gif#gh-light-mode-only" width="806" alt="Animation: a visitor's request passes Traefik and Fugu, which asks CrowdSec and lets it in. An attacker's SQL injection is flagged by CrowdSec and Fugu answers 403. When Fugu is down, Traefik sends traffic around it to the service, unchecked." />
+  <img src="docs/assets/how-it-works/how-it-works-dark.gif#gh-dark-mode-only" width="806" alt="Animation: a visitor's request passes Traefik and Fugu, which asks CrowdSec and lets it in. An attacker's SQL injection is flagged by CrowdSec and Fugu answers 403. When Fugu is down, Traefik sends traffic around it to the service, unchecked." />
 </p>
 
 <details>
