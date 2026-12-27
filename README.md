@@ -31,6 +31,10 @@
 > Fugu is in development and has no release. Tako installs it as an experiment on its nightly channel,
 > where each node builds it from this repository.
 
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/requests-dark.png"><img src="docs/images/requests-light.png" alt="The requests that Fugu caught, from all services, in the Tako console" width="100%"></picture>
+</p>
+
 ## What it does
 
 - **Watches first.** A new service only logs what would have been blocked, until you switch it to
@@ -71,6 +75,33 @@ flowchart LR
 Fugu and CrowdSec run on every node that has a protected service. The rules are CrowdSec's; Fugu
 writes none of its own. Tako's master sets the policy but takes no part in requests, so protection
 continues while it is unreachable. Without Tako, Fugu reads its policy from a file.
+
+## In the Tako console
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Inspect a request</strong><br>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/inspect-dark.png"><img src="docs/images/inspect-light.png" alt="One blocked request with its full address, the rules that matched and the sender" width="100%"></picture>
+    </td>
+    <td width="50%" valign="top">
+      <strong>Set it up for each service</strong><br>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/service-dark.png"><img src="docs/images/service-light.png" alt="The settings of one service: mode, rules, bans and addresses that are never checked" width="100%"></picture>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Skip a rule that is wrong</strong><br>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/skip-rule-dark.png"><img src="docs/images/skip-rule-light.png" alt="The dialog that skips the matched rules for one path" width="100%"></picture>
+    </td>
+    <td width="50%" valign="top">
+      <strong>What a blocked visitor sees</strong><br>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/block-page-dark.png"><img src="docs/images/block-page-light.png" alt="The block page with the status, the address of the visitor and a request ID" width="100%"></picture>
+    </td>
+  </tr>
+</table>
+
+<sub>A test installation with sample attacks. The console is part of Tako: Fugu on its own has none.</sub>
 
 ## Install
 
