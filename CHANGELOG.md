@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to Fugu are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Fugu has no release yet. This is what the first one will hold so far.
+
+### Added
+
+- **Requests are checked before they reach a service.** Fugu sits behind Traefik, asks CrowdSec
+  AppSec about each request, and allows or blocks it.
+- **Monitor mode**, the default for a new service, only reports what it would block.
+- **Two profiles.** `standard` blocks known holes, `strict` adds the OWASP Core Rule Set.
+- **Outages do not take the service down.** Requests pass while CrowdSec or Fugu is down. A verdict
+  that takes too long is refused in block mode, so slowing Fugu down is not a way in.
+- **`fail_closed`** refuses requests while CrowdSec is down, for services that must never answer an
+  unchecked one.
+- **REST APIs work with `strict`.** `PUT`, `PATCH` and `DELETE` are no longer refused.
+- **Up to 10,000 fields** in a request with `standard`. CrowdSec alone stops at 1,000.
+- **Events as JSON lines** name the rules that matched. They never hold bodies, query values, cookies
+  or auth headers.
+- **Exclusions** switch a rule off for one path of one service.
+- **Bans** shut out an address after 10 matches in a minute. Off by default, set per service.
+- **Limits on memory.** Requests that are sending a body share 64 MB, with 8 MB for each visitor.
+- **CrowdSec gets 16 requests at once**, and 3 from one visitor.
+- **Routes can name the backends** of a service in `X-Fugu-Backend`, so that a new container needs no
+  new policy.
+- **The CrowdSec configuration Fugu needs** in `crowdsec/`. It goes into CrowdSec's own image, v1.8.3 or
+  newer.
+- WebSocket connections pass after their first request was checked.
+- An [installation guide](docs/installation.md) with a ready stack in `deploy/`.

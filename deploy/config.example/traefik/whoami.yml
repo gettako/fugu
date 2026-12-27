@@ -1,0 +1,18 @@
+http:
+  routers:
+    whoami:
+      rule: "Host(`whoami.localhost`)"
+      middlewares: [whoami-name]
+      service: whoami
+
+  middlewares:
+    # The name of the service in Fugu's policy.
+    whoami-name:
+      headers: {customRequestHeaders: {X-Fugu-Service: whoami}}
+
+  services:
+    # Goes through Fugu, and straight to the service while Fugu is down.
+    whoami:
+      failover: {service: fugu, fallback: whoami-direct}
+    whoami-direct:
+      loadBalancer: {servers: [{url: "http://whoami"}]}

@@ -1,0 +1,154 @@
+# Configuration
+
+Fugu reads a few environment variables at the start and its policy from a JSON file. Later Tako
+will write that file. To set everything up, start with the [installation](installation.md).
+
+## Environment
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FUGU_APPSEC_URL` | required | CrowdSec AppSec listener for the `standard` profile |
+| `FUGU_APPSEC_KEY` | required | CrowdSec bouncer key |
+| `FUGU_APPSEC_STRICT_URL` | none | Listener for the `strict` profile, required once a service uses it |
+| `FUGU_POLICY` | `/etc/fugu/policy.json` | Path of the policy file |
+| `FUGU_LISTEN` | `0.0.0.0:8480` | Address Fugu listens on |
+
+Only Traefik should be able to reach Fugu: it trusts the headers Traefik sets.
+
+## Policy
+
+```json
+{
+  "revision": 1,
+  "trusted_proxies": ["203.0.113.0/24"],
+  "services": {
+    "shop": {
+      "backend": "http://tako-app-shop:3000",
+      "mode": "block",
+      "profile": "standard",
+      "allow": ["198.51.100.7/32"],
+      "exclusions": [{ "path": "/notes/*", "rule": "native_rule:942100" }],
+      "ban": "4h"
+    }
+  }
+}
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `revision` | required | A number that appears in each event |
+| `trusted_proxies` | none | Proxies in front of Traefik, such as a CDN, when finding the visitor's address |
+| `backend` | from the route | `http://host:port` of the service. Without it the route has to name it, see [Traefik](#traefik) |
+| `mode` | `monitor` | `off`, `monitor` (only report) or `block` |
+| `profile` | `standard` | `standard` or `strict` |
+| `allow` | none | Addresses that are never inspected |
+| `exclusions` | none | Rules that do not apply to a path of this service |
+| `fail_closed` | `false` | Whether requests are refused with `503` while CrowdSec is down, in block mode |
+| `ban` | never | How long to shut out an address that keeps attacking, such as `30m` or `4h` |
+
+`SIGHUP` loads the file again. A policy with a mistake is refused and the current one stays.
+
+`trusted_proxies` only works if Traefik passes the proxy's `X-Forwarded-For` on, which needs
+`forwardedHeaders.trustedIPs` on its entry point.
+
+### Exclusions
+
+When a rule blocks an honest request, take the `path` and the `name` of the rule from the event and
+add them here. All other rules still apply to that path, and the rule still applies to all others.
+One request can match several rules; each needs its own entry. A name with `protocol error` is not a
+rule and cannot be excluded, see [Limitations](limitations.md).
+
+`/notes` covers exactly that path. `/notes/*` covers everything below it, but not `/notes` itself.
+Paths that could lead elsewhere, such as `/notes/../login`, never get an exclusion.
+
+### Bans
+
+With `ban` set, an address whose requests match a rule 10 times within a minute gets `403` for
+everything it sends to that service, until the time is over. Requests that CrowdSec could not judge
+do not count. In monitor mode Fugu only reports whom it would ban. IPv6 addresses are banned as a
+whole `/64`, which is usually one customer.
+
+- **An address can belong to many people**, such as an office or a mobile network. One attacker
+  shuts all of them out. Another website can also make a visitor's browser send the attacks.
+- **Behind a CDN, set `trusted_proxies` first.** Otherwise the CDN's address counts as the visitor.
+- **To end bans early,** change or remove `ban` and load the policy. This frees all addresses of
+  that service. So does restarting Fugu, which keeps its bans in memory only. An address in `allow`
+  is never banned, but also never inspected.
+- An open WebSocket stays open when its address is banned.
+
+## Traefik
+
+Traefik names the service in `X-Fugu-Service`, checks Fugu at `/healthz`, and falls back to the
+service when Fugu is down. For a service that fails closed, leave out the fallback and set
+`fail_closed`, which covers CrowdSec. See
+[`e2e/routes.yml`](../e2e/routes.yml).
+
+A route can also name the backends of a service that has none in the policy, separated by spaces.
+Fugu takes turns between them:
+
+```yaml
+X-Fugu-Service: shop
+X-Fugu-Backend: http://shop-1:3000 http://shop-2:3000
+```
+
+**Set both headers in the same middleware.** Traefik then replaces what a visitor sent. If only
+`X-Fugu-Service` were set, a visitor could choose where Fugu sends the request.
+
+## Events
+
+Fugu writes JSON lines to stdout.
+
+| `action` | Request passed |
+| --- | --- |
+| `blocked` | no, `403` |
+| `would_block` | yes, monitor mode |
+| `engine_timeout_blocked` | no, `503` |
+| `engine_timeout` | yes, monitor mode |
+| `engine_unavailable_blocked` | no, `503`, with `fail_closed` |
+| `engine_unavailable` | yes |
+| `banned` | no, and neither do further ones from this address |
+| `would_ban` | yes, monitor mode |
+| `memory_full_blocked` | no, `503` |
+| `memory_full` | yes, monitor mode |
+| `body_truncated` | yes, only the first 128 KB were inspected |
+
+A ban is logged once, when it begins. The requests it refuses are not logged; their block page shows
+the `id` of the ban.
+
+`rules` lists what matched, with the names of the fields and never their content:
+
+```json
+"rules": [{ "name": "native_rule:942100", "variables": ["ARGS.id"] }]
+```
+
+`engine_down` and `engine_up` mark an outage of CrowdSec. Requests during it are not logged one by
+one; `engine_up` gives their number. Other lines concern Fugu itself: `started`, `policy_applied`,
+`policy_refused`, `backend_error`, `accept_error` and `events_dropped`.
+
+## Limits
+
+These are fixed and need no setting. What Fugu lets through or wrongly refuses is in
+[Limitations](limitations.md).
+
+| What | Limit | Beyond it |
+| --- | --- | --- |
+| Inspected part of a body | 128 KB | The rest passes unseen, with a `body_truncated` event |
+| Headers of a request | 32 KB | `431` |
+| Time for a verdict | 150 ms | `503` in block mode |
+| Requests with CrowdSec at once | 16, and 3 per visitor | They wait, within the time for a verdict |
+| Memory for requests that are sending a body | 64 MB, and 8 MB per visitor | `503` in block mode |
+
+A body without a `Content-Type` is not searched by CrowdSec's rules. An application that reads such
+a body anyway, for example as JSON, must refuse it itself.
+
+## CrowdSec
+
+Copy [`crowdsec/fugu.yaml`](../crowdsec/fugu.yaml) to
+`/etc/crowdsec/appsec-configs/` and add `fugu/bridge` to the `appsec_configs` of each
+listener. Without it Fugu still blocks, but events have no `rules` and exclusions have no
+effect. Add [`many-fields.yaml`](../crowdsec/many-fields.yaml) as `fugu/many-fields` to the `standard`
+listener only, or CrowdSec refuses requests with more than 1,000 fields. Set `routines` above
+its default of 1, or one slow body holds up all other requests. See
+[`e2e/acquis.yaml`](../e2e/acquis.yaml).
+
+CrowdSec keeps its own alerts for 7 days, and those do hold query values and matched text.

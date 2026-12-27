@@ -1,0 +1,19 @@
+{
+  "revision": 1,
+  "services": {
+    "standard": { "backend": "http://whoami", "mode": "block" },
+    "strict": {
+      "backend": "http://whoami",
+      "mode": "block",
+      "profile": "strict",
+      "exclusions": [
+        { "path": "/notes/*", "rule": "native_rule:942100" },
+        { "path": "/env/.env", "rule": "crowdsecurity/vpatch-env-access" },
+        { "path": "/env/.env", "rule": "native_rule:930130" }
+      ]
+    },
+    "closed": { "backend": "http://whoami", "mode": "block", "fail_closed": true },
+    "banning": { "backend": "http://whoami", "mode": "block", "ban": "1m" },
+    "monitor": { "backend": "http://whoami", "profile": "strict" }
+  }
+}

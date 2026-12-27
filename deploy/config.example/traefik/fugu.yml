@@ -1,0 +1,12 @@
+# Shared by all protected services.
+http:
+  services:
+    fugu:
+      loadBalancer:
+        servers: [{url: "http://fugu:8480"}]
+        healthCheck: {path: /healthz, interval: 1s, timeout: 500ms}
+        serversTransport: fugu
+
+  serversTransports:
+    fugu:
+      forwardingTimeouts: {dialTimeout: 1s, responseHeaderTimeout: 60s}

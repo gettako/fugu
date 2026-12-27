@@ -1,0 +1,477 @@
+//! The path every protected request takes.
+
+use std::{
+    convert::Infallible,
+    future::Future,
+    net::{IpAddr, SocketAddr},
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use http_body_util::{Either, Full};
+use hyper::{
+    HeaderMap, Method, Request, Response, StatusCode, Uri,
+    body::{Body, Bytes, Incoming},
+    header::{self, HeaderName, HeaderValue},
+    server::conn::http1,
+    service::service_fn,
+    upgrade::OnUpgrade,
+};
+use hyper_util::{
+    client::legacy::Client,
+    rt::{TokioExecutor, TokioIo, TokioTimer},
+};
+use tokio::{io::copy_bidirectional, net::TcpListener, sync::watch, time::timeout};
+use ulid::Ulid;
+
+use crate::{
+    ban::{self, Bans},
+    body::{Replay, drain},
+    budget::Budget,
+    connect::Connector,
+    engine::{Engine, Question, Verdict},
+    headers::{ask_for_websocket, client_ip, frame, is_websocket, strip_hop_by_hop},
+    log::{Event, Log, RequestInfo},
+    page,
+    policy::{self, Mode, Policy, Profile, Service},
+};
+
+/// Set by Traefik to say which service a request is for.
+pub const SERVICE_HEADER: &str = "x-fugu-service";
+/// Set by the route too, when the policy names no backend: one or more addresses to take turns with.
+pub const BACKEND_HEADER: &str = "x-fugu-backend";
+
+/// The time a visitor has to send the part of the body that is inspected, and again for the rest
+/// of a refused one.
+const READ_BODY: Duration = Duration::from_secs(60);
+/// The same without memory for it: enough for a visitor who is nearly done to see the refusal.
+const DRAIN_IN_HASTE: Duration = Duration::from_secs(1);
+/// The most memory for reading from a connection. The headers of a request must fit in it.
+pub const READ_BUFFER: usize = 32 * 1024;
+/// Longer than the 90 seconds Traefik keeps an idle connection, so Traefik closes it first.
+const IDLE_CONNECTION: Duration = Duration::from_secs(120);
+/// Shorter than the 5 seconds after which Node.js, a common backend, closes an idle connection.
+const IDLE_BACKEND: Duration = Duration::from_secs(4);
+/// How long `/healthz` fails before the listener closes, so Traefik switches to the fallback first.
+const DRAIN: Duration = Duration::from_secs(3);
+const FINISH: Duration = Duration::from_secs(5);
+
+type Reply = Response<Either<Full<Bytes>, Incoming>>;
+
+pub struct Engines {
+    pub standard: Engine,
+    pub strict: Option<Engine>,
+}
+
+pub struct Fugu {
+    policy: RwLock<Arc<Policy>>,
+    engines: Engines,
+    backends: Client<Connector, Replay>,
+    bans: Bans,
+    budget: Arc<Budget>,
+    log: Arc<Log>,
+    draining: AtomicBool,
+    turn: AtomicUsize,
+}
+
+impl Fugu {
+    pub fn new(policy: Policy, engines: Engines, log: Arc<Log>) -> Result<Self, String> {
+        check(&policy, &engines)?;
+        Ok(Self {
+            policy: RwLock::new(Arc::new(policy)),
+            engines,
+            backends: Client::builder(TokioExecutor::new())
+                .pool_timer(TokioTimer::new())
+                .pool_idle_timeout(IDLE_BACKEND)
+                .build(Connector(Duration::from_secs(5))),
+            bans: Bans::default(),
+            budget: Arc::default(),
+            log,
+            draining: AtomicBool::new(false),
+            turn: AtomicUsize::new(0),
+        })
+    }
+
+    /// Replaces the policy, or keeps the current one when the new one cannot be applied. A service
+    /// whose `mode` or `ban` changes starts with no bans.
+    pub fn apply(&self, policy: Policy) -> Result<(), String> {
+        check(&policy, &self.engines)?;
+        let new = Arc::new(policy);
+        let old = std::mem::replace(&mut *self.policy.write().unwrap(), new.clone());
+        self.bans.retain(|name| {
+            let settings = |policy: &Policy| policy.services.get(name).map(|s| (s.mode, s.ban));
+            settings(&old) == settings(&new)
+        });
+        Ok(())
+    }
+
+    async fn handle(&self, mut request: Request<Incoming>, peer: IpAddr) -> Reply {
+        let mut names = request.headers().get_all(SERVICE_HEADER).iter();
+        let name = match (names.next(), names.next()) {
+            // Traefik's health check is the only caller that names no service.
+            (None, _) if request.uri().path() == "/healthz" => {
+                return plain(if self.draining.load(Ordering::Relaxed) {
+                    StatusCode::SERVICE_UNAVAILABLE
+                } else {
+                    StatusCode::NO_CONTENT
+                });
+            }
+            (Some(name), None) => name.to_str().unwrap_or_default().to_owned(),
+            _ => return plain(StatusCode::MISDIRECTED_REQUEST),
+        };
+        let policy = self.policy.read().unwrap().clone();
+        let Some(service) = policy.services.get(&name) else {
+            return plain(StatusCode::MISDIRECTED_REQUEST);
+        };
+        let Some(path) = request.uri().path_and_query().cloned() else {
+            return plain(StatusCode::BAD_REQUEST);
+        };
+        if request.method() == Method::CONNECT || !path.as_str().starts_with('/') {
+            return plain(StatusCode::BAD_REQUEST);
+        }
+
+        let backend = match &service.backend {
+            Some(backend) => Some(backend.clone()),
+            None => self.routed(request.headers()),
+        };
+        let Some(backend) = backend else {
+            self.log
+                .note("backend_error", format!("{name}: no backend in the route"));
+            return plain(StatusCode::MISDIRECTED_REQUEST);
+        };
+
+        let client_ip = client_ip(request.headers(), peer, &policy);
+        let inspect = service.mode != Mode::Off && !policy::contains(&service.allow, client_ip);
+        // A proxy's own address stands for many visitors.
+        let ban = service
+            .ban
+            .filter(|_| inspect && !policy::contains(&policy.trusted_proxies, client_ip));
+        if ban.is_some()
+            && service.mode == Mode::Block
+            && let Some(id) = self.bans.find(&name, client_ip, Instant::now())
+        {
+            return self.refuse(StatusCode::FORBIDDEN, &id, client_ip, request.into_body());
+        }
+        let websocket = is_websocket(request.headers());
+        let visitor = websocket.then(|| hyper::upgrade::on(&mut request));
+        strip_hop_by_hop(request.headers_mut());
+        request.headers_mut().remove(SERVICE_HEADER);
+        request.headers_mut().remove(BACKEND_HEADER);
+
+        let (parts, body) = request.into_parts();
+        let body = if inspect {
+            let size =
+                |(name, value): (&HeaderName, &HeaderValue)| name.as_str().len() + value.len();
+            let share = self
+                .budget
+                .share(client_ip, parts.headers.iter().map(size).sum());
+            let Ok(Ok(body)) = timeout(READ_BODY, Replay::read(body, share)).await else {
+                return plain(StatusCode::REQUEST_TIMEOUT);
+            };
+            let inspected = body.inspected();
+            let info = RequestInfo {
+                service: name.clone(),
+                policy_revision: policy.revision,
+                client_ip,
+                method: parts.method.to_string(),
+                host: lossy(parts.headers.get(header::HOST)),
+                path: path.path().to_owned(),
+                body_inspected_bytes: inspected.len(),
+                body_truncated: body.truncated(),
+            };
+            if body.full() {
+                if let Some((status, id)) = self.overloaded(service.mode, info) {
+                    return self.refuse(status, &id, client_ip, body.into_rest());
+                }
+            } else {
+                let question = Question {
+                    client_ip,
+                    method: &parts.method,
+                    uri: path.as_str(),
+                    version: parts.version,
+                    headers: &parts.headers,
+                    body: inspected,
+                    exclude: service.excluded(path.path()),
+                };
+                if let Some((status, id)) = self.judge(service, ban, question, info).await {
+                    return self.refuse(status, &id, client_ip, body.into_rest());
+                }
+            }
+            body
+        } else {
+            Replay::stream(body)
+        };
+
+        let mut forward = Request::new(body);
+        *forward.method_mut() = parts.method;
+        *forward.headers_mut() = parts.headers;
+        let mut target = backend.into_parts();
+        target.path_and_query = Some(path);
+        *forward.uri_mut() = Uri::from_parts(target).expect("a checked backend and a checked path");
+        frame(&mut forward);
+        if websocket {
+            ask_for_websocket(forward.headers_mut());
+        }
+        self.forward(forward, visitor, &name).await
+    }
+
+    /// The next of the backends the route names. One wrong address makes the whole list wrong.
+    fn routed(&self, headers: &HeaderMap) -> Option<Uri> {
+        let mut lines = headers.get_all(BACKEND_HEADER).iter();
+        let (Some(line), None) = (lines.next(), lines.next()) else {
+            return None;
+        };
+        let backends: Option<Vec<Uri>> = line
+            .to_str()
+            .ok()?
+            .split_ascii_whitespace()
+            .map(policy::parse_backend)
+            .collect();
+        let mut backends = backends.filter(|list| !list.is_empty())?;
+        let turn = self.turn.fetch_add(1, Ordering::Relaxed) % backends.len();
+        Some(backends.swap_remove(turn))
+    }
+
+    /// Returns the status and id of the refusal, or `None` when the request may pass. The id is empty
+    /// when the log has no line for it.
+    async fn judge(
+        &self,
+        service: &Service,
+        ban: Option<Duration>,
+        question: Question<'_>,
+        info: RequestInfo,
+    ) -> Option<(StatusCode, String)> {
+        let engine = match service.profile {
+            Profile::Standard => &self.engines.standard,
+            Profile::Strict => self
+                .engines
+                .strict
+                .as_ref()
+                .expect("checked with the policy"),
+        };
+        let started = Instant::now();
+        let mut verdict = engine.ask(question).await;
+        let rules = match &mut verdict {
+            Verdict::Block(rules) => std::mem::take(rules),
+            _ => Vec::new(),
+        };
+        let block = service.mode == Mode::Block;
+        let closed = block && service.fail_closed;
+        let ban = ban.filter(|_| matches!(verdict, Verdict::Block(_)));
+        let (action, status, detail) = match verdict {
+            Verdict::Block(_) if block => ("blocked", Some(StatusCode::FORBIDDEN), None),
+            Verdict::Block(_) => ("would_block", None, None),
+            // Letting a slow request through would make padding the body a way in.
+            Verdict::Timeout if block => (
+                "engine_timeout_blocked",
+                Some(StatusCode::SERVICE_UNAVAILABLE),
+                None,
+            ),
+            Verdict::Timeout => ("engine_timeout", None, None),
+            Verdict::Unavailable(why) if closed => (
+                "engine_unavailable_blocked",
+                Some(StatusCode::SERVICE_UNAVAILABLE),
+                Some(why),
+            ),
+            Verdict::Unavailable(why) => ("engine_unavailable", None, Some(why)),
+            Verdict::Allow if info.body_truncated => ("body_truncated", None, None),
+            // Skipped requests are counted and reported once the engine is back.
+            Verdict::Skipped if closed => {
+                return Some((StatusCode::SERVICE_UNAVAILABLE, String::new()));
+            }
+            Verdict::Allow | Verdict::Skipped => return None,
+        };
+        let id = Ulid::generate().to_string();
+        let banned = ban.map(|length| (length, info.clone()));
+        self.log.write(Event {
+            id: Some(id.clone()),
+            action,
+            request: Some(info),
+            status: status.map(|s| s.as_u16()),
+            rules,
+            engine_ms: Some(started.elapsed().as_millis() as u64),
+            detail,
+            ..Event::default()
+        });
+        if let Some((length, info)) = banned {
+            self.count(block, length, info);
+        }
+        status.map(|status| (status, id))
+    }
+
+    /// Reports a body there was no memory for, and refuses it as if the verdict had been too slow.
+    fn overloaded(&self, mode: Mode, info: RequestInfo) -> Option<(StatusCode, String)> {
+        let id = Ulid::generate().to_string();
+        let block = mode == Mode::Block;
+        let status = block.then_some(StatusCode::SERVICE_UNAVAILABLE);
+        self.log.write(Event {
+            id: Some(id.clone()),
+            action: if block {
+                "memory_full_blocked"
+            } else {
+                "memory_full"
+            },
+            request: Some(RequestInfo {
+                body_inspected_bytes: 0,
+                ..info
+            }),
+            status: status.map(|s| s.as_u16()),
+            ..Event::default()
+        });
+        status.map(|status| (status, id))
+    }
+
+    /// Answers with the block page.
+    fn refuse(&self, status: StatusCode, id: &str, client_ip: IpAddr, rest: Incoming) -> Reply {
+        if !rest.is_end_stream() {
+            // Closing on a sender that is still busy would lose the refusal on the way.
+            let mut share = self.budget.share(client_ip, 0);
+            let patience = if share.hold(0) {
+                READ_BODY
+            } else {
+                DRAIN_IN_HASTE
+            };
+            tokio::spawn(async move {
+                let _ = timeout(patience, drain(rest)).await;
+                drop(share);
+            });
+        }
+        page::refuse(status, id).map(|page| Either::Left(Full::new(Bytes::from(page))))
+    }
+
+    /// Counts a match towards a ban of the visitor.
+    fn count(&self, block: bool, length: Duration, info: RequestInfo) {
+        let id = Ulid::generate().to_string();
+        let (service, ip) = (&info.service, info.client_ip);
+        if self.bans.hit(service, ip, length, &id, Instant::now()) {
+            let size = if ban::who(ip).is_ipv6() { "/64" } else { "" };
+            self.log.write(Event {
+                id: Some(id),
+                action: if block { "banned" } else { "would_ban" },
+                detail: Some(format!(
+                    "{}{size} for {} minutes",
+                    ban::who(ip),
+                    length.as_secs() / 60
+                )),
+                request: Some(info),
+                ..Event::default()
+            });
+        }
+    }
+
+    async fn forward(
+        &self,
+        request: Request<Replay>,
+        visitor: Option<OnUpgrade>,
+        name: &str,
+    ) -> Reply {
+        let mut response = match self.backends.request(request).await {
+            Ok(response) => response,
+            Err(e) => {
+                self.log.note("backend_error", format!("{name}: {e}"));
+                return plain(StatusCode::BAD_GATEWAY);
+            }
+        };
+        if response.status() == StatusCode::SWITCHING_PROTOCOLS {
+            let Some(visitor) = visitor else {
+                self.log
+                    .note("backend_error", format!("{name}: upgrade nobody asked for"));
+                return plain(StatusCode::BAD_GATEWAY);
+            };
+            let backend = hyper::upgrade::on(&mut response);
+            tokio::spawn(tunnel(visitor, backend));
+            strip_hop_by_hop(response.headers_mut());
+            ask_for_websocket(response.headers_mut());
+        } else {
+            strip_hop_by_hop(response.headers_mut());
+        }
+        response.map(Either::Right)
+    }
+}
+
+/// Serves until `stop` resolves, then lets Traefik move away and finishes what is in flight.
+pub async fn serve(listener: TcpListener, fugu: Arc<Fugu>, stop: impl Future<Output = ()>) {
+    // Every connection holds a receiver, so the sender also knows when the last one is gone.
+    let (closing, _) = watch::channel(());
+    let mut server = http1::Builder::new();
+    server
+        .timer(TokioTimer::new())
+        .header_read_timeout(IDLE_CONNECTION)
+        .max_buf_size(READ_BUFFER);
+
+    let drained = async {
+        stop.await;
+        fugu.draining.store(true, Ordering::Relaxed);
+        tokio::time::sleep(DRAIN).await;
+    };
+    tokio::pin!(drained);
+    loop {
+        let (stream, peer): (_, SocketAddr) = tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok(accepted) => accepted,
+                Err(e) => {
+                    fugu.log.note("accept_error", e.to_string());
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+            },
+            () = &mut drained => break,
+        };
+        // Only a delay is lost when this fails.
+        let _ = stream.set_nodelay(true);
+        let handler = fugu.clone();
+        let connection = server
+            .serve_connection(
+                TokioIo::new(stream),
+                service_fn(move |request| {
+                    let fugu = handler.clone();
+                    async move { Ok::<_, Infallible>(fugu.handle(request, peer.ip()).await) }
+                }),
+            )
+            .with_upgrades();
+        let mut closed = closing.subscribe();
+        tokio::spawn(async move {
+            tokio::pin!(connection);
+            // An error here is a peer that went away or did not speak HTTP.
+            tokio::select! {
+                _ = connection.as_mut() => {}
+                _ = closed.changed() => {
+                    connection.as_mut().graceful_shutdown();
+                    let _ = connection.await;
+                }
+            }
+        });
+    }
+    drop(listener);
+    closing.send_replace(());
+    let _ = timeout(FINISH, closing.closed()).await;
+}
+
+fn check(policy: &Policy, engines: &Engines) -> Result<(), String> {
+    if policy.needs_strict() && engines.strict.is_none() {
+        return Err("the policy uses the strict profile, but no strict engine is set".into());
+    }
+    Ok(())
+}
+
+async fn tunnel(visitor: OnUpgrade, backend: OnUpgrade) {
+    if let (Ok(visitor), Ok(backend)) = tokio::join!(visitor, backend) {
+        // An error is one side hanging up, which ends a tunnel anyway.
+        let _ = copy_bidirectional(&mut TokioIo::new(visitor), &mut TokioIo::new(backend)).await;
+    }
+}
+
+fn lossy(value: Option<&HeaderValue>) -> String {
+    value.map_or_else(String::new, |v| {
+        String::from_utf8_lossy(v.as_bytes()).into_owned()
+    })
+}
+
+fn plain(status: StatusCode) -> Reply {
+    let mut response = Response::new(Either::Left(Full::default()));
+    *response.status_mut() = status;
+    response
+}

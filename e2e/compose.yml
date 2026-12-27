@@ -1,0 +1,43 @@
+# Fugu with a real Traefik and CrowdSec, for e2e/run.sh. Only Traefik is reachable, from localhost.
+name: fugu-e2e
+
+services:
+  traefik:
+    image: traefik:v3.8.3
+    command:
+      - --entrypoints.web.address=:80
+      - --providers.file.filename=/etc/traefik/routes.yml
+    ports: ["127.0.0.1:18480:80"]
+    volumes: ["./routes.yml:/etc/traefik/routes.yml:ro"]
+
+  fugu:
+    build: ..
+    image: fugu:e2e
+    environment:
+      FUGU_APPSEC_URL: http://crowdsec:7422/
+      FUGU_APPSEC_STRICT_URL: http://crowdsec:7423/
+      FUGU_APPSEC_KEY: e2e-key-with-no-value-elsewhere
+    volumes: ["./policy.json:/etc/fugu/policy.json:ro"]
+    read_only: true
+    cap_drop: [ALL]
+
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.3
+    environment:
+      COLLECTIONS: >-
+        crowdsecurity/appsec-virtual-patching
+        crowdsecurity/appsec-generic-rules
+        crowdsecurity/appsec-crs-inband
+      DISABLE_ONLINE_API: "true"
+      BOUNCER_KEY_fugu: e2e-key-with-no-value-elsewhere
+    volumes:
+      - ./acquis.yaml:/etc/crowdsec/acquis.d/appsec.yaml:ro
+      - ../crowdsec/fugu.yaml:/etc/crowdsec/appsec-configs/fugu.yaml:ro
+      - ../crowdsec/many-fields.yaml:/etc/crowdsec/appsec-configs/many-fields.yaml:ro
+      - crowdsec:/var/lib/crowdsec/data
+
+  whoami:
+    image: traefik/whoami:v1.11.0
+
+volumes:
+  crowdsec:

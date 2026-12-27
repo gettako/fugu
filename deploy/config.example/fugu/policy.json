@@ -1,0 +1,6 @@
+{
+  "revision": 1,
+  "services": {
+    "whoami": { "backend": "http://whoami", "mode": "monitor" }
+  }
+}

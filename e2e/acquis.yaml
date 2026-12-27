@@ -1,0 +1,15 @@
+source: appsec
+name: standard
+# How many requests are inspected at once. The default of 1 lets one slow body hold up all others.
+routines: 4
+listen_addr: 0.0.0.0:7422
+appsec_configs: [crowdsecurity/appsec-default, fugu/bridge, fugu/many-fields]
+labels: {type: appsec}
+---
+source: appsec
+name: strict
+# How many requests are inspected at once. The default of 1 lets one slow body hold up all others.
+routines: 4
+listen_addr: 0.0.0.0:7423
+appsec_configs: [crowdsecurity/appsec-default, crowdsecurity/crs-inband, fugu/bridge]
+labels: {type: appsec}

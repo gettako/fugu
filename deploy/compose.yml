@@ -1,0 +1,55 @@
+# Fugu, CrowdSec and Traefik on one server. See docs/installation.md.
+name: fugu
+
+services:
+  traefik:
+    image: traefik:v3.8.3
+    restart: unless-stopped
+    command:
+      - --entrypoints.web.address=:80
+      - --providers.file.directory=/etc/traefik/routes
+    ports: ["${HTTP_PORT:-80}:80"]
+    volumes: ["./config/traefik:/etc/traefik/routes:ro"]
+
+  fugu:
+    build: ..
+    image: fugu:local
+    restart: unless-stopped
+    environment:
+      FUGU_APPSEC_URL: http://crowdsec:7422/
+      FUGU_APPSEC_KEY: ${FUGU_APPSEC_KEY:?put it in .env}
+    volumes: ["./config/fugu:/etc/fugu:ro"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges"]
+    mem_limit: 1g
+    # Two for each request. The usual 1024 are gone at about 500 visitors at once.
+    ulimits: {nofile: 65536}
+
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.3
+    restart: unless-stopped
+    environment:
+      COLLECTIONS: crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules
+      DISABLE_ONLINE_API: "true"
+      BOUNCER_KEY_fugu: ${FUGU_APPSEC_KEY:?put it in .env}
+      GOMEMLIMIT: 400MiB
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges"]
+    # The strict profile needs 768m, with GOMEMLIMIT at 600MiB.
+    mem_limit: 512m
+    volumes:
+      - ./config/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/appsec.yaml:ro
+      - ../crowdsec/fugu.yaml:/etc/crowdsec/appsec-configs/fugu.yaml:ro
+      - ../crowdsec/many-fields.yaml:/etc/crowdsec/appsec-configs/many-fields.yaml:ro
+      - crowdsec-config:/etc/crowdsec
+      - crowdsec-data:/var/lib/crowdsec/data
+
+  # An example service. Remove it once your own is protected.
+  whoami:
+    image: traefik/whoami:v1.11.0
+    restart: unless-stopped
+
+volumes:
+  crowdsec-config:
+  crowdsec-data:

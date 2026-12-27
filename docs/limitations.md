@@ -1,0 +1,70 @@
+# Limitations
+
+Fugu lowers the risk from common attacks. It does not make an unsafe application safe, and it can
+refuse honest requests. This page lists what is known, so that you can decide before you rely on it.
+
+Each entry was tried with Traefik, Fugu and CrowdSec v1.8.3 on 2026-12-27, unless it says
+**from the code**.
+
+## Honest requests it refuses
+
+Start every service in `monitor` and look at its events before you switch to `block`.
+
+| Request | Profile | Answer | What you can do |
+| --- | --- | --- | --- |
+| More than 10,000 fields in one JSON body or form | `standard` | `403` `too_many_args` | **No exclusion helps.** Send smaller parts, or use `monitor` or `allow` |
+| More than 1,000 fields | `strict` | `403` `too_many_args` | The same, or use `standard` |
+| Bodies of other types: `text/plain`, `application/octet-stream`, `application/vnd.api+json`, `application/graphql`, `application/x-protobuf` | `strict` | `403` `native_rule:920420` | Exclude the rule for `/*` |
+| A body sent with `Content-Encoding: gzip` | `strict` | `403` `native_rule:920450` | Send it uncompressed |
+| Text that contains SQL or HTML, as in a blog editor or a documentation tool | `strict` | `403` | Exclude the rules in the event for that path |
+| One long text, 108 KB in the test | `strict` | `503`, no verdict within 150 ms | Use `standard` for that service |
+
+## Attacks it lets through
+
+- **`standard` does not stop ordinary SQL injection or cross-site scripting.** It blocks known holes
+  in known software. For the rest, choose `strict`.
+- **No WAF rule replaces a check in your code.** Reading another user's order by changing its number,
+  or guessing passwords, looks like an ordinary request. Fugu has no limit on attempts to sign in.
+- **Encoded attacks.** The same SQL injection passed `strict` once it was written in Base64.
+- **Headers of your own.** It passed in `X-Custom` too. In a cookie it was blocked.
+- **Everything after the first 128 KB of a body.** The event `body_truncated` tells you.
+- **A body without a `Content-Type`.**
+- **Files.** A PHP script in an upload named `.jpg` passed `strict`; named `.php` it was blocked.
+  Fugu is no virus scanner.
+- **Messages in a WebSocket.** Only the request that opens it is checked. **From the code.**
+- **What your service answers.** Fugu does not look for leaked data in responses. **From the code.**
+- **Floods.** Fugu does not absorb a denial of service attack. That needs a network in front of your
+  server.
+
+## When protection is off
+
+- While Fugu or CrowdSec is down, requests pass. A service that fails closed answers `503` instead.
+  In monitor mode only Fugu itself being down has this effect.
+- New rules need a reload of CrowdSec. In a test with Tako, requests passed unchecked for 3.2 seconds.
+  A service that fails closed refuses them during that time.
+- A request that reaches the container without Traefik is not checked, for example through a port you
+  published.
+- Bans are kept in memory. They end when Fugu restarts, and each node counts on its own.
+
+## What it does not work with
+
+- **gRPC,** because it needs HTTP/2 up to the service and Fugu speaks HTTP/1.1. **From the code.**
+- **Anything but HTTP,** such as a database port.
+- **Upgrades other than WebSocket.** **From the code.**
+
+## What it costs
+
+- **Two more programs on each node** with a protected service. CrowdSec takes far more memory than
+  Fugu. Keep at least 512 MB of memory free, better 2 GB. Measured on a desktop with 12 cores, not on
+  a small server: see [Testing](TESTING.md).
+- **Time.** Each checked request waits for a verdict, up to 150 ms in block mode before it is refused.
+- **Personal data.** Events hold visitor addresses and paths. CrowdSec's own alerts also hold query
+  values and matched text, for 7 days.
+
+## What nobody knows yet
+
+Fugu has no release and has never stood in front of real visitors. How often it is wrong there is
+unknown. [Testing](TESTING.md) lists everything else that is not proven.
+
+Found a way around it that is not on this page? Report it privately, see
+[SECURITY.md](../SECURITY.md).
