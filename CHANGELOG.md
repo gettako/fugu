@@ -23,6 +23,8 @@ Fugu has no release yet. This is what the first one will hold so far.
 - **Up to 10,000 fields** in a request with `standard`. CrowdSec alone stops at 1,000.
 - **Events as JSON lines** name the rules that matched. They never hold bodies, query values, cookies
   or auth headers.
+- **A block page** in English shows a code to send to the site owner, and never the rule. It fits
+  phones, follows the visitor's light or dark theme and loads nothing else.
 - **Exclusions** switch a rule off for one path of one service.
 - **Bans** shut out an address after 10 matches in a minute. Off by default, set per service.
 - **Limits on memory.** Requests that are sending a body share 64 MB, with 8 MB for each visitor.

@@ -18,6 +18,8 @@ src/            the proxy
   budget.rs     limits the memory for requests that are sending a body
   ban.rs        addresses that are shut out for a while
   log.rs        events as JSON lines
+  page.rs       what a refused visitor sees
+page/           the source of that page. `page/build.sh` turns it into src/page.html
 crowdsec/       the CrowdSec hooks Fugu needs. Tako has a copy in agent/internal/fugu/crowdsec
 tests/          Fugu between a fake engine and a fake backend
 e2e/            Fugu with a real Traefik and CrowdSec
@@ -29,6 +31,7 @@ docs/           installation, configuration, decisions and testing
 ## Development
 
 You need Rust 1.100 or later. The end-to-end run also needs Docker with Compose, curl and Python 3.
+Changing the block page needs Node: edit `page/`, never `src/page.html`, and run `page/build.sh`.
 
 ```bash
 cargo test

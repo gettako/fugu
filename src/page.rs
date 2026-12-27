@@ -3,39 +3,27 @@ use hyper::{
     header::{self, HeaderValue},
 };
 
-/// What a refused visitor sees. It never says which rule matched. An empty id is left out.
+/// Built by `page/build.sh`.
+const PAGE: &str = include_str!("page.html");
+
+/// What a refused visitor sees. It never says which rule matched. An empty id is not shown.
 pub fn refuse(status: StatusCode, id: &str) -> Response<String> {
-    let (indonesian, english) = if status == StatusCode::FORBIDDEN {
-        ("Permintaan ini diblokir.", "This request was blocked.")
+    const MISTAKE: &str = "If this is a mistake, send the code above to the site owner.";
+    let (title, hint) = if status == StatusCode::FORBIDDEN {
+        ("This request was blocked", MISTAKE)
     } else if status == StatusCode::PAYLOAD_TOO_LARGE {
-        (
-            "Isi permintaan ini terlalu besar.",
-            "The content of this request is too large.",
-        )
+        ("This request is too large", MISTAKE)
     } else {
         (
-            "Permintaan ini belum bisa diperiksa. Coba lagi sebentar lagi.",
-            "This request could not be checked. Try again in a moment.",
+            "This request could not be checked",
+            "Try again in a moment.",
         )
     };
-    let id = if id.is_empty() {
-        String::new()
-    } else {
-        format!("<code>{id}</code>\n")
-    };
-    let mut response = Response::new(format!(
-        r#"<!doctype html>
-<html lang="id">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width">
-<meta name="color-scheme" content="light dark">
-<title>{indonesian}</title>
-<style>body{{max-width:32rem;margin:20vh auto;padding:0 1.5rem;font:1.125rem/1.6 system-ui}}</style>
-<h1>{indonesian}</h1>
-<p lang="en">{english}</p>
-{id}</html>
-"#
-    ));
+    let page = PAGE
+        .replace("{title}", title)
+        .replace("{hint}", hint)
+        .replace("{id}", id);
+    let mut response = Response::new(page);
     *response.status_mut() = status;
     let headers = response.headers_mut();
     headers.insert(
@@ -47,4 +35,32 @@ pub fn refuse(status: StatusCode, id: &str) -> Response<String> {
         headers.insert(header::RETRY_AFTER, HeaderValue::from_static("5"));
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_is_filled_in_and_loads_nothing() {
+        for (status, title) in [
+            (StatusCode::FORBIDDEN, "This request was blocked"),
+            (StatusCode::PAYLOAD_TOO_LARGE, "This request is too large"),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "This request could not be checked",
+            ),
+        ] {
+            let page = refuse(status, "01TEST").into_body();
+            assert_eq!(page.matches(title).count(), 2, "{page}");
+            assert!(page.contains(">01TEST</code>"), "{page}");
+            for left in ["{title}", "{hint}", "{id}", "{style}"] {
+                assert!(!page.contains(left), "{left}");
+            }
+            // A protected site may forbid scripts, and may be the only host a visitor can reach.
+            for loads in ["<script", "<link", "src=", "href=", "url(", "@import"] {
+                assert!(!page.contains(loads), "{loads}");
+            }
+        }
+    }
 }

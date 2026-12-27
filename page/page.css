@@ -1,0 +1,30 @@
+/* No preflight and no default theme: the page needs neither, and every blocked request sends it. */
+@layer theme, base, utilities;
+@import "tailwindcss/theme" layer(theme) theme(reference);
+@import "tailwindcss/utilities" layer(utilities) source(none);
+@source "./page.html";
+
+/* The brand's themes "shallows" and "deep". */
+@theme static {
+  --color-sea: #eef3f4;
+  --color-ink: #0f2433;
+  --color-soft: #4f6670;
+  --color-body: #1d3b4f;
+  --color-spine: #c25a3c;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    margin: 0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-sea: #0f2433;
+      --color-ink: #e6f0f3;
+      --color-soft: #9fb7c1;
+      --color-body: #dcebf0;
+      --color-spine: #e8805f;
+    }
+  }
+}
