@@ -105,7 +105,11 @@ PY
 json='Content-Type: application/json'
 check "9,000 fields pass" 200 "$(code standard /api -H "$json" --data-binary "@$tmp/fields")"
 # 503 when a slow machine needs more than the 150 ms for a verdict. Both refuse.
-check "strict still refuses them" "403|503" "$(code strict /api -H "$json" --data-binary "@$tmp/fields")"
+python3 -c 'print("[" + ",".join(["1"] * 1100) + "]")' >"$tmp/many"
+check "strict refuses 1,100 fields" "403|503" "$(code strict /api -H "$json" --data-binary "@$tmp/many")"
+check "strict refuses long text" 413 "$(code strict /api -H "$json" --data-binary "@$tmp/fields")"
+head -c 100000 /dev/urandom >"$tmp/photo.png"
+check "strict takes a larger file" 200 "$(code strict /upload -F "file=@$tmp/photo.png;type=image/png")"
 python3 -c 'print("[" + ",".join(["1"] * 11000) + "]")' >"$tmp/too-many"
 check "11,000 fields are refused" 403 "$(code standard /api -H "$json" --data-binary "@$tmp/too-many")"
 
