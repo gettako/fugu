@@ -6,7 +6,7 @@ then your own.
 > [!WARNING]
 > Fugu has no release yet, so you build it from source. Try it on a server where an outage does no
 > harm. Do not add it by hand to a server that Tako manages: Tako writes its own Traefik files and
-> will install Fugu itself later.
+> [installs Fugu itself](https://docs.gettako.dev/fugu/install).
 
 You need Linux, Docker with Compose, `git`, `curl` and `openssl`, and port 80 free.
 
