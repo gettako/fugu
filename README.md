@@ -28,8 +28,8 @@
 </p>
 
 > [!WARNING]
-> Fugu is in development and has no release. Tako's main branch can install it as an experiment, but
-> its image is not published yet.
+> Fugu is in development and has no release. Tako installs it as an experiment on its nightly channel,
+> where each node builds it from this repository.
 
 ## What it does
 
@@ -73,7 +73,8 @@ continues while it is unreachable. Without Tako, Fugu reads its policy from a fi
 
 ## Install
 
-The [installation guide](docs/installation.md) sets up Fugu, CrowdSec and Traefik on one server.
+With Tako, follow [its guide](https://docs.gettako.dev/fugu/install). Without it, the
+[installation guide](docs/installation.md) sets up Fugu, CrowdSec and Traefik on one server.
 
 To only see it work, run this with Docker, curl and Python 3. It starts everything on
 `127.0.0.1:18480`, sends attacks, causes outages, and removes it all again:
