@@ -7,6 +7,11 @@ use hyper::{
 pub fn refuse(status: StatusCode, id: &str) -> Response<String> {
     let (indonesian, english) = if status == StatusCode::FORBIDDEN {
         ("Permintaan ini diblokir.", "This request was blocked.")
+    } else if status == StatusCode::PAYLOAD_TOO_LARGE {
+        (
+            "Isi permintaan ini terlalu besar.",
+            "The content of this request is too large.",
+        )
     } else {
         (
             "Permintaan ini belum bisa diperiksa. Coba lagi sebentar lagi.",

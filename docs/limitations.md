@@ -17,7 +17,8 @@ Start every service in `monitor` and look at its events before you switch to `bl
 | Bodies of other types: `text/plain`, `application/octet-stream`, `application/vnd.api+json`, `application/graphql`, `application/x-protobuf` | `strict` | `403` `native_rule:920420` | Exclude the rule for `/*` |
 | A body sent with `Content-Encoding: gzip` | `strict` | `403` `native_rule:920450` | Send it uncompressed |
 | Text that contains SQL or HTML, as in a blog editor or a documentation tool | `strict` | `403` | Exclude the rules in the event for that path |
-| One long text, 108 KB in the test | `strict` | `503`, no verdict within 150 ms | Use `standard` for that service |
+| Text, a form, JSON or XML of more than 32 KB | `strict` | `413` | Use `standard` for that service. File uploads as `multipart/form-data` may be larger |
+| One long text field in an upload | `strict` | `503`, no verdict within 150 ms | Use `standard` for that service |
 
 ## Attacks it lets through
 

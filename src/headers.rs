@@ -28,6 +28,20 @@ pub fn client_ip(headers: &HeaderMap, peer: IpAddr, policy: &Policy) -> IpAddr {
     client
 }
 
+/// Whether the body is text, a form, JSON or XML, which the engine reads word by word. It is lenient,
+/// because the engine is: it takes `application/json-like` for JSON too.
+pub fn is_text(headers: &HeaderMap) -> bool {
+    headers.get_all(header::CONTENT_TYPE).iter().any(|value| {
+        let value = value.as_bytes().to_ascii_lowercase();
+        let has = |word: &[u8]| value.windows(word.len()).any(|part| part == word);
+        // The boundary of an upload may hold any word.
+        !value.trim_ascii_start().starts_with(b"multipart/")
+            && [&b"text/"[..], b"urlencoded", b"json", b"xml"]
+                .into_iter()
+                .any(has)
+    })
+}
+
 /// WebSocket is the only upgrade that passes. Others, `h2c` above all, would open a tunnel for
 /// more requests that nobody inspects.
 pub fn is_websocket(headers: &HeaderMap) -> bool {

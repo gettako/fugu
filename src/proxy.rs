@@ -29,11 +29,11 @@ use ulid::Ulid;
 
 use crate::{
     ban::{self, Bans},
-    body::{Replay, drain},
+    body::{self, Replay, drain},
     budget::Budget,
     connect::Connector,
     engine::{Engine, Question, Verdict},
-    headers::{ask_for_websocket, client_ip, frame, is_websocket, strip_hop_by_hop},
+    headers::{ask_for_websocket, client_ip, frame, is_text, is_websocket, strip_hop_by_hop},
     log::{Event, Log, RequestInfo},
     page,
     policy::{self, Mode, Policy, Profile, Service},
@@ -60,6 +60,12 @@ const DRAIN: Duration = Duration::from_secs(3);
 const FINISH: Duration = Duration::from_secs(5);
 
 type Reply = Response<Either<Full<Bytes>, Incoming>>;
+
+/// Why the engine is not asked.
+enum Unchecked {
+    MemoryFull,
+    TooLarge,
+}
 
 pub struct Engines {
     pub standard: Engine,
@@ -168,7 +174,9 @@ impl Fugu {
             let share = self
                 .budget
                 .share(client_ip, parts.headers.iter().map(size).sum());
-            let Ok(Ok(body)) = timeout(READ_BODY, Replay::read(body, share)).await else {
+            let short = service.profile == Profile::Strict && is_text(&parts.headers);
+            let limit = if short { body::TEXT_LIMIT } else { body::LIMIT };
+            let Ok(Ok(body)) = timeout(READ_BODY, Replay::read(body, share, limit)).await else {
                 return plain(StatusCode::REQUEST_TIMEOUT);
             };
             let inspected = body.inspected();
@@ -182,8 +190,15 @@ impl Fugu {
                 body_inspected_bytes: inspected.len(),
                 body_truncated: body.truncated(),
             };
-            if body.full() {
-                if let Some((status, id)) = self.overloaded(service.mode, info) {
+            let unchecked = if body.full() {
+                Some(Unchecked::MemoryFull)
+            } else if short && body.truncated() {
+                Some(Unchecked::TooLarge)
+            } else {
+                None
+            };
+            if let Some(why) = unchecked {
+                if let Some((status, id)) = self.pass_over(why, service.mode, info) {
                     return self.refuse(status, &id, client_ip, body.into_rest());
                 }
             } else {
@@ -302,18 +317,31 @@ impl Fugu {
         status.map(|status| (status, id))
     }
 
-    /// Reports a body there was no memory for, and refuses it as if the verdict had been too slow.
-    fn overloaded(&self, mode: Mode, info: RequestInfo) -> Option<(StatusCode, String)> {
+    /// Reports a request that the engine is not asked about, and refuses it in block mode.
+    fn pass_over(
+        &self,
+        why: Unchecked,
+        mode: Mode,
+        info: RequestInfo,
+    ) -> Option<(StatusCode, String)> {
         let id = Ulid::generate().to_string();
         let block = mode == Mode::Block;
-        let status = block.then_some(StatusCode::SERVICE_UNAVAILABLE);
+        let (status, blocked, passed) = match why {
+            Unchecked::MemoryFull => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "memory_full_blocked",
+                "memory_full",
+            ),
+            Unchecked::TooLarge => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "body_too_large_blocked",
+                "body_too_large",
+            ),
+        };
+        let status = block.then_some(status);
         self.log.write(Event {
             id: Some(id.clone()),
-            action: if block {
-                "memory_full_blocked"
-            } else {
-                "memory_full"
-            },
+            action: if block { blocked } else { passed },
             request: Some(RequestInfo {
                 body_inspected_bytes: 0,
                 ..info

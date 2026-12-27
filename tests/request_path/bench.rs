@@ -180,7 +180,7 @@ impl Bench {
         Self::with_engine(seen, address).await
     }
 
-    /// With a service `strict` too.
+    /// With the services `strict` and `strict-monitor` too.
     pub async fn with_strict() -> Self {
         let seen = Arc::<Seen>::default();
         let address = engine(seen.clone()).await;
@@ -198,6 +198,7 @@ impl Bench {
             &r#"{"revision": 7, "trusted_proxies": ["198.51.100.0/24"], "services": {
                 "block": {"backend": "http://B", "mode": "block"},
                 "strict": {"backend": "http://B", "mode": "block", "profile": "strict"},
+                "strict-monitor": {"backend": "http://B", "profile": "strict"},
                 "monitor": {"backend": "http://B"},
                 "closed": {"backend": "http://B", "mode": "block", "fail_closed": true},
                 "closed-monitor": {"backend": "http://B", "fail_closed": true},
@@ -216,7 +217,9 @@ impl Bench {
         .unwrap();
 
         if !strict {
-            policy.services.remove("strict");
+            policy
+                .services
+                .retain(|name, _| !name.starts_with("strict"));
         }
 
         let lines = Lines::default();

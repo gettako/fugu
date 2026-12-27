@@ -110,6 +110,8 @@ Fugu writes JSON lines to stdout.
 | `would_ban` | yes, monitor mode |
 | `memory_full_blocked` | no, `503` |
 | `memory_full` | yes, monitor mode |
+| `body_too_large_blocked` | no, `413` |
+| `body_too_large` | yes and unchecked, monitor mode |
 | `body_truncated` | yes, only the first 128 KB were inspected |
 
 A ban is logged once, when it begins. The requests it refuses are not logged; their block page shows
@@ -133,6 +135,7 @@ These are fixed and need no setting. What Fugu lets through or wrongly refuses i
 | What | Limit | Beyond it |
 | --- | --- | --- |
 | Inspected part of a body | 128 KB | The rest passes unseen, with a `body_truncated` event |
+| Text, form, JSON or XML with `strict` | 32 KB | `413` in block mode, with a `body_too_large_blocked` event |
 | Headers of a request | 32 KB | `431` |
 | Time for a verdict | 150 ms | `503` in block mode |
 | Requests with CrowdSec at once, for each profile | 8, and 3 per visitor | They wait for a place |

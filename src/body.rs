@@ -16,9 +16,13 @@ use crate::budget::Share;
 
 /// How much of a body the engine sees.
 pub const LIMIT: usize = 128 * 1024;
+/// The longest text, form or JSON with the strict profile. A verdict on a much longer one comes too
+/// late, after it has kept the engine busy.
+pub const TEXT_LIMIT: usize = 32 * 1024;
 
 pub struct Replay {
     head: Bytes,
+    limit: usize,
     /// The memory this takes, for as long as the visitor is sending.
     share: Option<Share>,
     full: bool,
@@ -31,6 +35,7 @@ impl Replay {
     pub fn stream(rest: Incoming) -> Self {
         Self {
             head: Bytes::new(),
+            limit: 0,
             share: None,
             full: false,
             trailers: None,
@@ -38,7 +43,12 @@ impl Replay {
         }
     }
 
-    pub async fn read(mut rest: Incoming, mut share: Share) -> Result<Self, hyper::Error> {
+    /// Holds up to `limit` bytes.
+    pub async fn read(
+        mut rest: Incoming,
+        mut share: Share,
+        limit: usize,
+    ) -> Result<Self, hyper::Error> {
         if rest.is_end_stream() {
             return Ok(Self::stream(rest));
         }
@@ -46,7 +56,7 @@ impl Replay {
         let (mut head, mut trailers) = (BytesMut::new(), None);
         let mut full = !share.hold(0);
         // One byte past the limit tells a truncated body from one that fits exactly.
-        while !full && head.len() <= LIMIT && !rest.is_end_stream() {
+        while !full && head.len() <= limit && !rest.is_end_stream() {
             let Some(frame) = rest.frame().await else {
                 break;
             };
@@ -60,6 +70,7 @@ impl Replay {
         }
         Ok(Self {
             head: head.freeze(),
+            limit,
             share: Some(share),
             full,
             trailers,
@@ -73,7 +84,7 @@ impl Replay {
     }
 
     pub fn truncated(&self) -> bool {
-        self.head.len() > LIMIT
+        self.head.len() > self.limit
     }
 
     /// The part that has not been read.
@@ -83,7 +94,7 @@ impl Replay {
 
     /// The part the engine inspects.
     pub fn inspected(&self) -> Bytes {
-        self.head.slice(..self.head.len().min(LIMIT))
+        self.head.slice(..self.head.len().min(self.limit))
     }
 }
 

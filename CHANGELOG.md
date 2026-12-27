@@ -29,6 +29,8 @@ Fugu has no release yet. This is what the first one will hold so far.
 - **CrowdSec gets 8 requests at once**, and 3 from one visitor. A request that waits too long for its
   place is refused in block mode, so CrowdSec works on answers that still arrive in time.
 - **Large requests cannot block small ones** with `strict`.
+- **Text, forms and JSON over 32 KB are refused** with `strict` and a clear message, because CrowdSec
+  cannot judge them in time. File uploads and `standard` keep 128 KB.
 - **Routes can name the backends** of a service in `X-Fugu-Backend`, so that a new container needs no
   new policy.
 - **The CrowdSec configuration Fugu needs** in `crowdsec/`. It goes into CrowdSec's own image, v1.8.3 or

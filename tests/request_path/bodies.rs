@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use fugu::BODY_LIMIT;
+use fugu::{BODY_LIMIT, TEXT_LIMIT};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -56,6 +56,57 @@ async fn a_body_is_inspected_up_to_the_limit_and_arrives_whole() {
             .await
             .contains(r#""action":"body_truncated""#)
     );
+}
+
+#[tokio::test]
+async fn long_text_is_refused_with_the_strict_profile() {
+    let bench = Bench::with_strict().await;
+    let send = async |service: &str, kind: &str, length: usize| {
+        let headers = format!("Content-Length: {length}\r\nContent-Type: {kind}\r\n");
+        let body = vec![b'a'; length];
+        bench.send(service, "POST /form", &headers, &body).await
+    };
+    const FORM: &str = "application/x-www-form-urlencoded";
+    assert_eq!(status(&send("strict", FORM, TEXT_LIMIT).await), 200);
+    assert_eq!(bench.engine.body().len(), TEXT_LIMIT);
+    let asked = bench.engine.calls();
+    for kind in [
+        FORM,
+        "Application/JSON; charset=utf-8",
+        "application/vnd.api+json",
+        "text/plain",
+        "application/soap+xml",
+        "image/png\r\nContent-Type: application/json",
+    ] {
+        let answer = send("strict", kind, TEXT_LIMIT + 1).await;
+        assert_eq!(status(&answer), 413, "{kind}");
+        assert!(answer.contains("too large"), "{answer}");
+    }
+    let chunk = format!("{:x}\r\n{}\r\n0\r\n\r\n", 40_000, "a".repeat(40_000));
+    let headers = format!("Transfer-Encoding: chunked\r\nContent-Type: {FORM}\r\n");
+    let answer = bench
+        .send("strict", "POST /", &headers, chunk.as_bytes())
+        .await;
+    assert_eq!(status(&answer), 413, "chunked");
+    assert_eq!(bench.engine.calls(), asked, "the engine was asked");
+    assert_eq!(bench.backend.calls(), 1);
+
+    let upload = "multipart/form-data; boundary=text/json";
+    assert_eq!(status(&send("strict", upload, BODY_LIMIT).await), 200);
+    assert_eq!(bench.engine.body().len(), BODY_LIMIT);
+    assert_eq!(status(&send("block", FORM, BODY_LIMIT).await), 200);
+    assert_eq!(bench.engine.body().len(), BODY_LIMIT, "standard");
+
+    assert_eq!(
+        status(&send("strict-monitor", FORM, 100_000).await),
+        200,
+        "monitor mode"
+    );
+    assert_eq!(bench.backend.body().len(), 100_000);
+    let events = bench.events().await;
+    let count = |action: &str| events.matches(&format!(r#""action":"{action}""#)).count();
+    assert_eq!(count("body_too_large_blocked"), 7);
+    assert_eq!(count("body_too_large"), 1);
 }
 
 /// Unfinished uploads are cheap to send and cost memory for as long as they last.
