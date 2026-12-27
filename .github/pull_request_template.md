@@ -15,5 +15,8 @@ Closes #
 
 - [ ] A bug fix has a test that failed before it
 - [ ] No event, log line or error can hold a body, query value, cookie or auth header
+- [ ] `CHANGELOG.md` updated under **Unreleased**, if a user would notice
 - [ ] Docs match the change
+- [ ] `docs/TESTING.md` updated, if something still needs a test by hand
+- [ ] No invented data, and no claims the code does not back up
 - [ ] Changes to the policy file or to the fail policy are named in the summary

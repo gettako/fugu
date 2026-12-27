@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Documentation
+    url: https://docs.gettako.dev/fugu
+    about: Install Fugu with Tako, protect a service and correct a rule.
+  - name: Problem with Tako or its console
+    url: https://github.com/gettako/tako/issues/new/choose
+    about: Installing and updating Fugu on a node, the console, deployments and routes.
   - name: Report a security vulnerability
     url: https://github.com/gettako/fugu/blob/main/SECURITY.md
     about: Please report vulnerabilities, including ways around Fugu, privately.

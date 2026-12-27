@@ -7,6 +7,8 @@ body:
       value: |
         Please use a lowercase title that describes the problem, without a type prefix, for example "websocket closes after a minute".
 
+        Problems with installing or updating Fugu in Tako, or with its console, belong to [Tako](https://github.com/gettako/tako/issues). An attack that no rule recognizes belongs to the [CrowdSec hub](https://github.com/crowdsecurity/hub/issues).
+
         A way around Fugu is a vulnerability. Do not report it here; see [SECURITY.md](https://github.com/gettako/fugu/blob/main/SECURITY.md).
   - type: textarea
     id: what-happened
@@ -20,6 +22,21 @@ body:
     attributes:
       label: Steps to reproduce
       description: The smallest sequence that triggers it, with the request that was sent.
+      placeholder: |
+        1. Set the service to ...
+        2. Send: curl -i ...
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: How Fugu was installed
+      options:
+        - by Tako, nightly channel
+        - by Tako, stable channel
+        - by hand, with the installation guide
+        - not sure
     validations:
       required: true
   - type: dropdown
@@ -40,17 +57,24 @@ body:
     id: version
     attributes:
       label: Fugu version or commit
+      description: "In Tako, on the node: `docker inspect tako-fugu | grep image.revision`. By hand: `git rev-parse HEAD`."
     validations:
       required: true
   - type: input
     id: others
     attributes:
       label: Tako, Traefik and CrowdSec versions
+      placeholder: "Tako nightly+cc74efc, Traefik v3.7, CrowdSec v1.8.3"
+  - type: input
+    id: host
+    attributes:
+      label: Host OS, architecture, CPU and memory
+      placeholder: "Ubuntu 24.04, amd64, 1 CPU, 2 GB"
   - type: textarea
     id: logs
     attributes:
       label: Events and logs
-      description: Redact visitor addresses, private hostnames and tokens before pasting.
+      description: The lines of `docker logs` for Fugu and CrowdSec at that time. Redact visitor addresses, private hostnames and tokens before pasting.
       render: shell
   - type: checkboxes
     id: checks
