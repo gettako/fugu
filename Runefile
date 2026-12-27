@@ -1,0 +1,38 @@
+#[Start a test stack with Traefik and CrowdSec on 127.0.0.1:18480]
+#[dir: e2e]
+dev:
+    docker compose -f compose.yml up --build --detach
+
+#[Remove the test stack]
+#[dir: e2e]
+dev:stop:
+    docker compose -f compose.yml down --volumes --timeout 1
+
+#[Build Fugu for release]
+build:
+    cargo build --locked --release
+
+#[Build the image as fugu:dev]
+build:image:
+    docker build -t fugu:dev .
+
+#[Build src/page.html from page/]
+build:page:
+    ./page/build.sh
+
+#[Run the tests]
+test *args:
+    cargo test --locked {{args}}
+
+#[Run Fugu with a real Traefik and CrowdSec, then remove them]
+test:e2e:
+    ./e2e/run.sh
+
+#[Check format and lint, as CI does]
+check:
+    cargo fmt --check
+    cargo clippy --locked --all-targets -- -D warnings
+
+#[Format the code]
+format:
+    cargo fmt

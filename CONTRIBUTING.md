@@ -44,6 +44,9 @@ cargo test
 The second command builds the image, starts the stack on `127.0.0.1:18480`, checks the behaviour
 and removes the stack again. It downloads CrowdSec's rules, so the first minute is quiet.
 
+With [Rune](https://github.com/octopyid/rune) 1.6 or later these have short names, such as `rune test`, `rune check` and `rune dev`,
+which keeps the stack running until `rune dev:stop`. Run `rune` for the list. It is optional.
+
 ## Standards
 
 The project rules are in [AGENTS.md](AGENTS.md) and apply to people as well. The short version:
