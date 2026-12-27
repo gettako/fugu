@@ -53,6 +53,10 @@ check "a visitor cannot pick another service" 403 "$(code strict "$sqli" -H 'X-F
 check "an upgrade header does not hide a body" 403 \
   "$(code strict / -H 'Connection: Upgrade' -H 'Upgrade: websocket' --data "q=1' UNION SELECT password FROM users--")"
 
+code strict "$sqli&token=hunter2" >/dev/null
+check "the log keeps the attack" 1 "$(events | grep -c "\"query\":\"id=1'%20OR%20'1'='1&token=\*\*\*\"")"
+check "and not the token" 0 "$(events | grep -c hunter2)"
+
 echo "== exclusions"
 check "an excluded CRS rule no longer blocks its path" 200 "$(code strict "/notes/1${sqli#/}")"
 check "the same request elsewhere is blocked" 403 "$(code strict "/login${sqli#/}")"

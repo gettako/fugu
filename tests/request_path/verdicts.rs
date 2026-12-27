@@ -39,9 +39,10 @@ async fn an_allowed_request_reaches_the_backend_clean() {
 #[tokio::test]
 async fn a_blocked_request_stops_at_fugu() {
     let bench = Bench::new().await;
-    let headers = "Cookie: session=hunter2\r\nAuthorization: Bearer hunter2\r\n";
+    let headers =
+        "User-Agent: sqlmap/1.9\r\nCookie: session=hunter2\r\nAuthorization: Bearer hunter2\r\n";
     let answer = bench
-        .send("block", "GET /evil?token=hunter2", headers, b"")
+        .send("block", "GET /evil?id=1%27--&token=hunter2", headers, b"")
         .await;
 
     assert_eq!(status(&answer), 403);
@@ -50,6 +51,8 @@ async fn a_blocked_request_stops_at_fugu() {
     let event: serde_json::Value = serde_json::from_str(events.trim()).unwrap();
     assert_eq!(event["action"], "blocked");
     assert_eq!(event["path"], "/evil");
+    assert_eq!(event["query"], "id=1%27--&token=***");
+    assert_eq!(event["user_agent"], "sqlmap/1.9");
     assert_eq!(
         event["rules"],
         serde_json::json!([{"name": "native_rule:942100", "variables": ["ARGS.id"]}])
@@ -63,9 +66,10 @@ async fn a_blocked_request_stops_at_fugu() {
 async fn monitor_mode_only_reports() {
     let bench = Bench::new().await;
     assert_eq!(bench.get("monitor", "/evil").await, 200);
-    assert_eq!(bench.get("monitor", "/slow").await, 200);
-    assert_eq!(bench.get("monitor", "/broken").await, 200);
+    assert_eq!(bench.get("monitor", "/slow?name=ana").await, 200);
+    assert_eq!(bench.get("monitor", "/broken?name=ana").await, 200);
     let events = bench.events().await;
+    assert!(!events.contains("ana"), "matched nothing: {events}");
     for action in ["would_block", "engine_timeout", "engine_unavailable"] {
         assert!(events.contains(&format!("\"{action}\"")), "{events}");
     }
@@ -251,7 +255,7 @@ async fn a_service_that_fails_closed_refuses_while_the_engine_is_down() {
     let answer = bench.send("closed", "GET /", "", b"").await;
     assert_eq!(status(&answer), 503, "the open breaker let it through");
     assert!(answer.contains("retry-after"), "{answer}");
-    assert!(answer.contains("></code>"), "an id that is in no log");
+    assert!(answer.contains("></dd>"), "an id that is in no log");
     assert_eq!(bench.get("block", "/").await, 200, "another service");
     assert_eq!(bench.get("closed-monitor", "/").await, 200, "monitor mode");
     assert_eq!(bench.backend.calls(), 2);

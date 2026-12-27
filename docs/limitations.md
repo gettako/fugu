@@ -62,8 +62,9 @@ Start every service in `monitor` and look at its events before you switch to `bl
   `503` in block mode. With `strict`, only 2 large requests are checked at once, so large forms are
   the first to be refused.
 - **Time.** Each checked request waits for a verdict, up to 150 ms in block mode before it is refused.
-- **Personal data.** Events hold visitor addresses and paths. CrowdSec's own alerts also hold query
-  values and matched text, for 7 days.
+- **Personal data.** Events hold visitor addresses and paths, and the query and user agent of a request
+  that matched a rule. An honest request stopped by mistake is one of those. CrowdSec's own alerts also hold
+  matched text, for 7 days.
 
 ## What nobody knows yet
 

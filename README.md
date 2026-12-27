@@ -41,7 +41,8 @@
   is refused.
 - **Lets you correct it.** Switch a single rule off for one path of one service.
 - **Shuts out repeat attackers,** if you turn that on for a service.
-- **Logs little.** Events never contain request bodies, query values, cookies or auth headers.
+- **Logs little.** Events name the address and the rule that matched, never a body, a cookie or an
+  auth header.
 
 ## How it works
 

@@ -7,7 +7,9 @@ use crate::bench::{Bench, status};
 /// Ten matches from one address, as one visitor sends them.
 async fn attack(bench: &Bench, service: &str, from: &str) {
     for _ in 0..10 {
-        bench.send(service, "GET /evil?a=hunter2", from, b"").await;
+        bench
+            .send(service, "GET /evil?token=hunter2", from, b"")
+            .await;
     }
 }
 
@@ -20,10 +22,14 @@ async fn ten_attacks_ban_an_address_from_that_service_only() {
         (status(&answer), answer)
     };
     for _ in 0..9 {
-        bench.send("ban", "GET /evil?a=hunter2", from, b"").await;
+        bench
+            .send("ban", "GET /evil?token=hunter2", from, b"")
+            .await;
     }
     assert_eq!(get("ban", from).await.0, 200, "nine are not enough");
-    bench.send("ban", "GET /evil?a=hunter2", from, b"").await;
+    bench
+        .send("ban", "GET /evil?token=hunter2", from, b"")
+        .await;
 
     let calls = bench.engine.calls();
     let (code, page) = get("ban", from).await;

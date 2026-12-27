@@ -17,7 +17,7 @@ use crate::rules::Rule;
 
 const QUEUE: usize = 1024;
 
-/// One line. It must never hold a body, a query value, a cookie or an auth header.
+/// One line. It must never hold a body, a cookie or an auth header.
 #[derive(Default, Serialize)]
 pub struct Event {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -26,6 +26,12 @@ pub struct Event {
     pub action: &'static str,
     #[serde(flatten)]
     pub request: Option<RequestInfo>,
+    /// Only of a request that matched a rule, and as `shown` makes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    /// Goes with the query. It tells a browser from a scanner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_agent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -48,6 +54,64 @@ pub struct RequestInfo {
     pub path: String,
     pub body_inspected_bytes: usize,
     pub body_truncated: bool,
+}
+
+const MAX_QUERY: usize = 2048;
+pub const MAX_USER_AGENT: usize = 512;
+
+/// A query as the log may hold it: without the values of parameters that look like credentials, and
+/// not endless.
+pub fn shown(query: &str) -> String {
+    let mut out = String::new();
+    for (i, pair) in query.split('&').enumerate() {
+        if i > 0 {
+            out.push('&');
+        }
+        match pair.split_once('=') {
+            Some((name, _)) if is_credential(name) => {
+                out.push_str(name);
+                out.push_str("=***");
+            }
+            _ => out.push_str(pair),
+        }
+        if out.len() > MAX_QUERY {
+            return cut(out, MAX_QUERY);
+        }
+    }
+    out
+}
+
+pub fn cut(mut text: String, max: usize) -> String {
+    if text.len() > max {
+        text.truncate(text.floor_char_boundary(max));
+        text.push('…');
+    }
+    text
+}
+
+fn is_credential(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let name = name.replace("%5f", "_").replace("%2d", "-");
+    matches!(
+        name.as_str(),
+        "auth" | "code" | "key" | "otp" | "pin" | "sid" | "sig" | "state"
+    ) || [
+        "passw",
+        "passphrase",
+        "pwd",
+        "secret",
+        "token",
+        "session",
+        "signature",
+        "apikey",
+        "api_key",
+        "api-key",
+        "jwt",
+        "authorization",
+        "credential",
+    ]
+    .iter()
+    .any(|part| name.contains(part))
 }
 
 pub struct Log {
@@ -103,5 +167,35 @@ impl Log {
         let mut line = serde_json::to_string(&event).expect("an event is plain data");
         line.push('\n');
         self.lines.try_send(line).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_query_keeps_the_attack_and_loses_credentials() {
+        for (query, expected) in [
+            ("id=1%27%20OR%201=1", "id=1%27%20OR%201=1"),
+            ("a&b=&=c", "a&b=&=c"),
+            (
+                "q=<script>&reset_token=abc=&user%5BPassword%5D=x&API%5FKey=y",
+                "q=<script>&reset_token=***&user%5BPassword%5D=***&API%5FKey=***",
+            ),
+            (
+                "code=1&postcode=2&auth=3&author=4",
+                "code=***&postcode=2&auth=***&author=4",
+            ),
+        ] {
+            assert_eq!(shown(query), expected);
+        }
+    }
+
+    #[test]
+    fn a_long_query_is_cut_between_characters() {
+        let cut = shown(&format!("a={}&token=secret", "é".repeat(MAX_QUERY)));
+        assert!(cut.len() <= MAX_QUERY + '…'.len_utf8(), "{}", cut.len());
+        assert!(cut.ends_with("é…"), "{cut}");
     }
 }

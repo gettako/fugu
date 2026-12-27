@@ -30,8 +30,8 @@ A timeout must not fail open: padding the body is enough to cause one, which mak
 - **Protocol**: `Host`, hop-by-hop headers, HTTP/2, WebSocket upgrades and ambiguous framing
   (`Content-Length` with `Transfer-Encoding`) each need a test.
 - **Waits** all have a limit: engine, backend headers, idle connections.
-- **Events** hold the path without its query. Never store bodies, query values, cookies, auth
-  headers or matched values.
+- **Events** hold the path. Only a request that matched a rule adds its user agent, and its query
+  through `log::shown`, which leaves out credentials. Never store bodies, cookies, auth headers or matched values.
 - **Block pages** show a reference id and no rule details.
 
 For each fail-policy row a change touches, add a test that breaks when the row is violated.

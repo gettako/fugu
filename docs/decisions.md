@@ -21,7 +21,9 @@ Also:
 - A verdict that comes too late refuses the request in block mode. Otherwise a slow request would be a
   way in. An engine that is down lets requests pass, unless the service fails closed.
 - Fugu keeps the last good policy, also after a restart.
-- Events never hold bodies, query values, cookies or auth headers.
+- Events never hold bodies, cookies or auth headers. Since 2026-12-27 a request that matched a rule
+  keeps its query and user agent, because an attack cannot be studied or reported without it. Values of parameters
+  that look like credentials are left out.
 - There is no challenge page.
 
 D7 and D11 are not about the program.

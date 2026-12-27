@@ -14,7 +14,7 @@ Closes #
 ## Checklist
 
 - [ ] A bug fix has a test that failed before it
-- [ ] No event, log line or error can hold a body, query value, cookie or auth header
+- [ ] No event, log line or error can hold a body, cookie or auth header, or the query of a request that matched nothing
 - [ ] `CHANGELOG.md` updated under **Unreleased**, if a user would notice
 - [ ] Docs match the change
 - [ ] `docs/TESTING.md` updated, if something still needs a test by hand

@@ -54,15 +54,14 @@ containers.
 5. **Lines may arrive twice, and a few may be lost.** The agent repeats a line until a heartbeat with
    it is acknowledged; the `id` removes doubles. Lines are lost when Docker rotates the log, or
    replaces the container, before the agent has read them.
-6. **Events hold personal data:** the visitor's address, and paths that can contain a name or a
-   reset code. The master keeps them for 14 days (D6, `TAKO_FUGU_EVENT_DAYS`), 100,000 at most. The
-   agent does not write them to its own log.
+6. **Events hold personal data:** the visitor's address, and paths and queries that can contain a
+   name or a reset code. `path` never includes `query`. The master keeps them for 14 days (D6,
+   `TAKO_FUGU_EVENT_DAYS`), 100,000 at most. The agent does not write them to its own log.
 
 ## Open questions
 
 1. Should the console be able to lift the ban of one address? Fugu can only end all bans of a
    service, by changing its `ban`.
-2. Should events list the names of the query parameters? They do not today.
 
 Behind a CDN, `ban` would count the CDN as the visitor. The master therefore writes `trusted_proxies`
 from its environment variable `TAKO_FUGU_TRUSTED_PROXIES`.

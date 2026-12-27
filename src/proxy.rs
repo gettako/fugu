@@ -34,7 +34,7 @@ use crate::{
     connect::Connector,
     engine::{Engine, Question, Verdict},
     headers::{ask_for_websocket, client_ip, frame, is_text, is_websocket, strip_hop_by_hop},
-    log::{Event, Log, RequestInfo},
+    log::{self, Event, Log, RequestInfo},
     page,
     policy::{self, Mode, Policy, Profile, Service},
 };
@@ -268,6 +268,7 @@ impl Fugu {
                 .expect("checked with the policy"),
         };
         let started = Instant::now();
+        let (uri, headers) = (question.uri, question.headers);
         let mut verdict = engine.ask(question).await;
         let rules = match &mut verdict {
             Verdict::Block(rules) => std::mem::take(rules),
@@ -275,6 +276,15 @@ impl Fugu {
         };
         let block = service.mode == Mode::Block;
         let closed = block && service.fail_closed;
+        // Honest requests that are logged for another reason keep theirs to themselves.
+        let query = uri
+            .split_once('?')
+            .filter(|_| matches!(verdict, Verdict::Block(_)))
+            .map(|(_, query)| log::shown(query));
+        let user_agent = headers
+            .get(header::USER_AGENT)
+            .filter(|_| matches!(verdict, Verdict::Block(_)))
+            .map(|value| log::cut(lossy(Some(value)), log::MAX_USER_AGENT));
         let ban = ban.filter(|_| matches!(verdict, Verdict::Block(_)));
         let (action, status, detail) = match verdict {
             Verdict::Block(_) if block => ("blocked", Some(StatusCode::FORBIDDEN), None),
@@ -305,6 +315,8 @@ impl Fugu {
             id: Some(id.clone()),
             action,
             request: Some(info),
+            query,
+            user_agent,
             status: status.map(|s| s.as_u16()),
             rules,
             engine_ms: Some(started.elapsed().as_millis() as u64),
@@ -367,7 +379,7 @@ impl Fugu {
                 drop(share);
             });
         }
-        page::refuse(status, id).map(|page| Either::Left(Full::new(Bytes::from(page))))
+        page::refuse(status, id, client_ip).map(|page| Either::Left(Full::new(Bytes::from(page))))
     }
 
     /// Counts a match towards a ban of the visitor.

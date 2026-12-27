@@ -29,7 +29,7 @@ Please include:
   from what the backend receives.
 - A slow verdict that lets a request through in block mode.
 - A forged client address or service name.
-- A body, query value, cookie or auth header in a log.
+- A body, cookie or auth header in a log, or the query of a request that matched no rule.
 - A single visitor who can stop Fugu or exhaust its memory.
 
 These are known. [Limitations](docs/limitations.md) has the full list:

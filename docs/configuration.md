@@ -123,6 +123,17 @@ the `id` of the ban.
 "rules": [{ "name": "native_rule:942100", "variables": ["ARGS.id"] }]
 ```
 
+`query` is there when a rule matched, as the visitor sent it and cut after 2 KB:
+
+```json
+"path": "/login", "query": "id=1%27%20OR%201=1&token=***", "user_agent": "sqlmap/1.9"
+```
+
+`user_agent` comes with it, cut after 512 bytes.
+
+Values are replaced by `***` when the name of the parameter looks like a credential, such as
+`password`, `token`, `code` or `signature`. Other values can still be personal, like an email address.
+
 `engine_down` and `engine_up` mark an outage of CrowdSec. Requests during it are not logged one by
 one; `engine_up` gives their number. Other lines concern Fugu itself: `started`, `policy_applied`,
 `policy_refused`, `backend_error`, `accept_error` and `events_dropped`.
