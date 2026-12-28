@@ -1,5 +1,5 @@
 //! Addresses that are shut out of a service for a while because many of their requests matched a
-//! rule. The list is kept in memory only.
+//! rule. The list is kept in memory only; the policy can carry bans over a restart.
 
 use std::{
     collections::HashMap,
@@ -77,12 +77,15 @@ impl Bans {
         true
     }
 
-    /// Forgets all addresses of the services for which `keep` is false.
-    pub fn retain(&self, keep: impl Fn(&str) -> bool) {
-        self.0
-            .lock()
-            .unwrap()
-            .retain(|(service, _), _| keep(service));
+    /// Forgets the addresses for which `keep` is false. It gets the service, and the id of a ban.
+    pub fn retain(&self, keep: impl Fn(&str, Option<&str>) -> bool) {
+        self.0.lock().unwrap().retain(|(service, _), entry| {
+            let id = match entry {
+                Entry::Banned { id, .. } => Some(id.as_str()),
+                Entry::Counting(_) => None,
+            };
+            keep(service, id)
+        });
     }
 }
 

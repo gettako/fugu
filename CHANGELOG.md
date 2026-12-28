@@ -35,7 +35,8 @@ Fugu has no release yet. This is what the first one will hold so far.
 - **Programs get JSON** instead of the page when they ask for it.
 - **`branding`** in the policy leaves the names Fugu and Tako off the pages.
 - **Exclusions** switch a rule off for one path of one service.
-- **Bans** shut out an address after 10 matches in a minute. Off by default, set per service.
+- **Bans** shut out an address after 10 matches in a minute. Off by default, set per service. The
+  policy can add bans, lift one, and carry them over a restart.
 - **Limits on memory.** Requests that are sending a body share 64 MB, with 8 MB for each visitor.
 - **CrowdSec gets 8 requests at once**, and 3 from one visitor. A request that waits too long for its
   place is refused in block mode, so CrowdSec works on answers that still arrive in time.

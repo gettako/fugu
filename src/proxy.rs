@@ -105,15 +105,20 @@ impl Fugu {
     }
 
     /// Replaces the policy, or keeps the current one when the new one cannot be applied. A service
-    /// whose `mode` or `ban` changes starts with no bans, and no verdict is remembered.
+    /// whose `mode` or `ban` changes starts with no bans of its own, and no verdict is remembered.
     pub fn apply(&self, policy: Policy) -> Result<(), String> {
         check(&policy, &self.engines)?;
         let new = Arc::new(policy);
         let old = std::mem::replace(&mut *self.policy.write().unwrap(), new.clone());
         self.recent.clear();
-        self.bans.retain(|name| {
+        self.bans.retain(|name, id| {
             let settings = |policy: &Policy| policy.services.get(name).map(|s| (s.mode, s.ban));
-            settings(&old) == settings(&new)
+            let lifted = |id| {
+                new.services
+                    .get(name)
+                    .is_some_and(|s| s.lifted.contains(id))
+            };
+            settings(&old) == settings(&new) && !id.is_some_and(lifted)
         });
         Ok(())
     }
@@ -157,12 +162,15 @@ impl Fugu {
         let inspect = service.mode != Mode::Off && !policy::contains(&service.allow, client_ip);
         let visitor = Visitor::new(client_ip, request.headers(), policy.branding);
         // A proxy's own address stands for many visitors.
-        let ban = service
-            .ban
-            .filter(|_| inspect && !policy::contains(&policy.trusted_proxies, client_ip));
-        if ban.is_some()
+        let one_visitor = inspect && !policy::contains(&policy.trusted_proxies, client_ip);
+        let ban = service.ban.filter(|_| one_visitor);
+        let banned = || {
+            ban.and_then(|_| self.bans.find(&name, client_ip, Instant::now()))
+                .or_else(|| service.shuts_out(client_ip))
+        };
+        if one_visitor
             && service.mode == Mode::Block
-            && let Some((id, left)) = self.bans.find(&name, client_ip, Instant::now())
+            && let Some((id, left)) = banned()
         {
             return self.refuse(Why::Banned(left), &id, &visitor, request.into_body());
         }

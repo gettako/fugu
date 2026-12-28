@@ -46,7 +46,8 @@ Start every service in `monitor` and look at its events before you switch to `bl
   A service that fails closed refuses them during that time.
 - A request that reaches the container without Traefik is not checked, for example through a port you
   published.
-- Bans are kept in memory. They end when Fugu restarts, and each node counts on its own.
+- Bans that Fugu began are kept in memory. They end when Fugu restarts, unless the policy carries them
+  as `bans`. Each node counts on its own.
 
 ## What it does not work with
 

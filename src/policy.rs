@@ -1,12 +1,17 @@
 //! What to protect and how, read from a local JSON file.
 
-use std::{collections::HashMap, net::IpAddr, path::Path, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    net::IpAddr,
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use hyper::Uri;
 use ipnet::IpNet;
 use serde::Deserialize;
 
-use crate::exclusion::Exclusion;
+use crate::{ban::who, exclusion::Exclusion};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,9 +45,21 @@ pub struct Service {
     /// How long an address is shut out after many matches. Without it, never.
     #[serde(default, deserialize_with = "length")]
     pub ban: Option<Duration>,
+    /// Addresses to shut out until a given time, whatever they send.
+    #[serde(default, deserialize_with = "shut_out")]
+    pub bans: HashMap<IpAddr, ShutOut>,
+    /// The ids of bans that end now, though Fugu began them itself.
+    #[serde(default)]
+    pub lifted: HashSet<String>,
     /// Refuses requests while the engine is down, in block mode.
     #[serde(default)]
     pub fail_closed: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct ShutOut {
+    pub id: String,
+    pub until: SystemTime,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
@@ -76,6 +93,13 @@ impl Policy {
 }
 
 impl Service {
+    /// The id of the ban the policy holds against this address, and how much longer it lasts.
+    pub fn shuts_out(&self, ip: IpAddr) -> Option<(String, Duration)> {
+        let ban = self.bans.get(&who(ip))?;
+        let left = ban.until.duration_since(SystemTime::now()).ok()?;
+        (!left.is_zero()).then(|| (ban.id.clone(), left))
+    }
+
     /// The rules to skip for this path, separated by commas.
     pub fn excluded(&self, path: &str) -> String {
         let rules: Vec<&str> = self
@@ -107,6 +131,36 @@ pub fn parse_backend(text: &str) -> Option<Uri> {
     let uri: Uri = text.parse().ok()?;
     let plain = uri.scheme_str() == Some("http") && uri.path() == "/" && uri.query().is_none();
     plain.then_some(uri)
+}
+
+/// Reads the bans, and keeps the longest for each address.
+fn shut_out<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HashMap<IpAddr, ShutOut>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Line {
+        id: String,
+        address: IpAddr,
+        /// In seconds since 1970.
+        until: u32,
+    }
+    let mut bans = HashMap::new();
+    for Line { id, address, until } in Vec::<Line>::deserialize(d)? {
+        // The visitor sees it on the page.
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err(serde::de::Error::custom(format!(
+                "the id {id:?} of a ban must be letters and digits"
+            )));
+        }
+        let until = UNIX_EPOCH + Duration::from_secs(until.into());
+        let address = who(address);
+        if bans
+            .get(&address)
+            .is_none_or(|kept: &ShutOut| kept.until < until)
+        {
+            bans.insert(address, ShutOut { id, until });
+        }
+    }
+    Ok(bans)
 }
 
 /// Reads `30m` or `4h`.
@@ -175,6 +229,39 @@ mod tests {
         ] {
             let json = format!(r#"{{"revision":1,"services":{{"a":{service}}}}}"#);
             assert!(parse(&json).is_err(), "accepted {service}");
+        }
+    }
+
+    #[test]
+    fn bans_name_an_address_or_its_ipv6_network() {
+        let bans = |list: &str| {
+            let json = format!(
+                r#"{{"revision":1,"services":{{"a":{{"bans":[{list}],"lifted":["01A"]}}}}}}"#
+            );
+            parse(&json).map(|mut policy| policy.services.remove("a").unwrap())
+        };
+        let service = bans(
+            r#"{"id":"01B","address":"203.0.113.7","until":4102444800},
+               {"id":"01C","address":"2001:db8::1","until":4102444800},
+               {"id":"01D","address":"2001:db8::2","until":4102444700},
+               {"id":"01E","address":"203.0.113.8","until":1600000000}"#,
+        )
+        .unwrap();
+        let id = |ip: &str| service.shuts_out(ip.parse().unwrap()).map(|(id, _)| id);
+        assert_eq!(id("203.0.113.7").as_deref(), Some("01B"));
+        assert_eq!(id("::ffff:203.0.113.7").as_deref(), Some("01B"));
+        assert_eq!(id("2001:db8::ffff").as_deref(), Some("01C"), "the longest");
+        assert_eq!(id("203.0.113.8"), None, "over");
+        assert_eq!(id("203.0.113.9"), None);
+        assert!(service.lifted.contains("01A"));
+        for bad in [
+            r#"{"id":"01B","address":"203.0.113.0/24","until":4102444800}"#,
+            r#"{"id":"<b>","address":"203.0.113.7","until":4102444800}"#,
+            r#"{"id":"","address":"203.0.113.7","until":4102444800}"#,
+            r#"{"id":"01B","address":"203.0.113.7","until":-1}"#,
+            r#"{"id":"01B","address":"203.0.113.7"}"#,
+        ] {
+            assert!(bans(bad).is_err(), "{bad}");
         }
     }
 }

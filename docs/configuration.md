@@ -46,6 +46,8 @@ Only Traefik should be able to reach Fugu: it trusts the headers Traefik sets.
 | `exclusions` | none | Rules that do not apply to a path of this service |
 | `fail_closed` | `false` | Whether requests are refused with `503` while CrowdSec is down, in block mode |
 | `ban` | never | How long to shut out an address that keeps attacking, such as `30m` or `4h` |
+| `bans` | none | Addresses to shut out now, see [Bans](#bans) |
+| `lifted` | none | The ids of bans that end now, see [Bans](#bans) |
 
 `SIGHUP` loads the file again. A policy with a mistake is refused and the current one stays.
 
@@ -98,9 +100,13 @@ whole `/64`, which is usually one customer.
 - **An address can belong to many people**, such as an office or a mobile network. One attacker
   shuts all of them out. Another website can also make a visitor's browser send the attacks.
 - **Behind a CDN, set `trusted_proxies` first.** Otherwise the CDN's address counts as the visitor.
-- **To end bans early,** change or remove `ban` and load the policy. This frees all addresses of
-  that service. So does restarting Fugu, which keeps its bans in memory only. An address in `allow`
-  is never banned, but also never inspected.
+- **To ban an address yourself,** add it to `bans` with letters and digits as its `id`, and the end in
+  seconds since 1970: `{ "id": "scanner1", "address": "203.0.113.7", "until": 1798761600 }`. It
+  needs block mode, but not `ban`. The page shows the visitor the `id`.
+- **To end one ban early,** take it out of `bans`, or add the `id` of its `banned` event to `lifted`,
+  and load the policy. To end all bans that Fugu began for a service, change or remove its `ban`.
+- **Fugu keeps the bans it began in memory only,** so a restart ends them. The ones in `bans` hold.
+- An address in `allow` is never banned, but also never inspected.
 - An open WebSocket stays open when its address is banned.
 
 ## Traefik

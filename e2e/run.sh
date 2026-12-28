@@ -6,7 +6,9 @@ cd "$(dirname "$0")"
 
 dc() { docker compose -f compose.yml "$@"; }
 tmp=$(mktemp -d)
+cp policy.json "$tmp/policy.json"
 finish() {
+  cat "$tmp/policy.json" >policy.json
   rm -rf "$tmp"
   [ -n "${KEEP:-}" ] || dc down --volumes --timeout 1 >/dev/null 2>&1
 }
@@ -35,6 +37,17 @@ until_code() { # until_code <seconds> <expected> <code arguments>
     [ $SECONDS -lt $end ] || return 1
     sleep 0.2
   done
+}
+policy() { # policy <Python that changes s, the settings of a service> <service>; the file stays the same one
+  python3 -c "
+import json, sys
+policy = json.load(open(sys.argv[1]))
+s = policy['services'][sys.argv[2]]
+$1
+print(json.dumps(policy))" "$tmp/policy.json" "$2" >"$tmp/changed.json"
+  cat "$tmp/changed.json" >policy.json
+  dc kill -s HUP fugu >/dev/null 2>&1
+  sleep 0.5
 }
 events() { dc logs --no-log-prefix fugu; }
 memory() { docker stats --no-stream --format '{{.MemUsage}}' "$(dc ps -q fugu)"; }
@@ -78,6 +91,21 @@ check "another service stays open" 200 "$(code standard /)"
 until_code 70 200 banning / && over=yes || over=no
 check "the ban ends" yes "$over"
 check "the ban is logged once" 1 "$(events | grep -c '"action":"banned"' || true)"
+
+address=$(events | grep '"action":"banned"' | sed 's/.*"client_ip":"\([^"]*\)".*/\1/')
+policy "s['bans'] = [{'id': '01E2E', 'address': '$address', 'until': 4102444800}]" standard
+check "the policy bans an address" 403 "$(code standard /)"
+check "another service stays open" 200 "$(code banning /)"
+dc restart --timeout 5 fugu >/dev/null 2>&1
+sleep 2
+check "the ban holds after a restart" 403 "$(code standard /)"
+policy "pass" standard
+check "and ends when it leaves the policy" 200 "$(code standard /)"
+for _ in $(seq 10); do code banning /.env >/dev/null; done
+sleep 0.5
+check "banned again" 403 "$(code banning /)"
+policy "s['lifted'] = ['$(events | grep '"action":"banned"' | tail -1 | sed 's/.*"id":"\([^"]*\)".*/\1/')']" banning
+check "lifting ends a ban that Fugu began" 200 "$(code banning /)"
 
 echo "== rules in events"
 sleep 0.5

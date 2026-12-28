@@ -58,10 +58,12 @@ containers.
    name or a reset code. `path` never includes `query`. The master keeps them for 14 days (D6,
    `TAKO_FUGU_EVENT_DAYS`), 100,000 at most. The agent does not write them to its own log.
 
-## Open questions
+## Bans
 
-1. Should the console be able to lift the ban of one address? Fugu can only end all bans of a
-   service, by changing its `ban`.
+Fugu begins bans by itself and reports each with an `id`. The master sends the bans that should hold
+back as `bans`, so that they last over a restart, together with the ones an operator adds. To lift one
+it leaves it out and names its `id` in `lifted`, until the ban would have ended. Neither needs the
+clocks of the servers to agree on when a ban began.
 
-Behind a CDN, `ban` would count the CDN as the visitor. The master therefore writes `trusted_proxies`
+Behind a CDN, a ban would count the CDN as the visitor. The master therefore writes `trusted_proxies`
 from its environment variable `TAKO_FUGU_TRUSTED_PROXIES`.

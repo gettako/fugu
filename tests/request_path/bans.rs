@@ -119,3 +119,74 @@ async fn a_changed_ban_setting_lifts_the_bans() {
     let answer = bench.send("ban", "GET /", from, b"").await;
     assert_eq!(status(&answer), 502, "the ban is gone, the backend too");
 }
+
+#[tokio::test]
+async fn the_policy_bans_and_lifts_an_address() {
+    let bench = Bench::new().await;
+    let v4 = "X-Forwarded-For: 192.0.2.1\r\n";
+    let v6 = "X-Forwarded-For: 2001:db8::1\r\n";
+    let get = async |service: &str, from: &str| {
+        let answer = bench.send(service, "GET /", from, b"").await;
+        (status(&answer), answer)
+    };
+    let apply = |more: &str| {
+        let service = |name: &str, settings: &str| {
+            format!(r#""{name}": {{"backend": "http://127.0.0.1:1", {settings}{more}}}"#)
+        };
+        let policy = format!(
+            r#"{{"revision": 8, "trusted_proxies": ["192.0.2.200/32", "127.0.0.0/8"], "services": {{{}, {}, {}, {}}}}}"#,
+            service("ban", r#""mode": "block", "ban": "4h""#),
+            service("block", r#""mode": "block""#),
+            service("allow", r#""mode": "block", "allow": ["192.0.2.0/24"]"#),
+            service("monitor", r#""mode": "monitor""#),
+        );
+        bench.handle.apply(serde_json::from_str(&policy).unwrap())
+    };
+
+    // By the policy alone, so also right after a start.
+    let list = r#", "bans": [
+        {"id": "01HAND", "address": "192.0.2.1", "until": 4102444800},
+        {"id": "01SIX", "address": "2001:db8::", "until": 4102444800},
+        {"id": "01PROXY", "address": "192.0.2.200", "until": 4102444800}]"#;
+    apply(list).unwrap();
+    let calls = bench.engine.calls();
+    for service in ["ban", "block"] {
+        let (code, page) = get(service, v4).await;
+        assert_eq!(code, 403, "{service}");
+        assert!(page.contains("01HAND"), "{page}");
+        assert_eq!(get(service, v6).await.0, 403, "{service}");
+    }
+    assert_eq!(bench.engine.calls(), calls, "not inspected");
+    let other = "X-Forwarded-For: 192.0.2.2\r\n";
+    assert_eq!(get("block", other).await.0, 502, "another address");
+    assert_eq!(get("monitor", v4).await.0, 502, "monitor refuses nobody");
+    assert_eq!(get("allow", v4).await.0, 502, "allow comes first");
+    let proxy = "X-Forwarded-For: 192.0.2.200\r\n";
+    assert_eq!(get("block", proxy).await.0, 502, "a proxy is many visitors");
+    apply("").unwrap();
+    assert_eq!(get("block", v4).await.0, 502, "gone from the policy");
+
+    // One that Fugu began.
+    attack(&bench, "ban", v4).await;
+    attack(&bench, "ban", other).await;
+    let events = bench.events().await;
+    let id = events
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|e| e["action"] == "banned" && e["client_ip"] == "192.0.2.1")
+        .unwrap()["id"]
+        .clone();
+    apply(r#", "lifted": ["01OTHER"]"#).unwrap();
+    assert_eq!(get("ban", v4).await.0, 403, "another ban was lifted");
+    let lift = format!(r#", "lifted": [{id}]"#);
+    apply(&lift).unwrap();
+    assert_eq!(get("ban", v4).await.0, 502, "lifted");
+    assert_eq!(get("ban", other).await.0, 403, "the other one stays");
+    attack(&bench, "ban", v4).await;
+    apply(&lift).unwrap();
+    assert_eq!(
+        get("ban", v4).await.0,
+        403,
+        "a new ban is not the lifted one"
+    );
+}
