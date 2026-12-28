@@ -89,6 +89,13 @@ code strict / --data "my password is hunter2' UNION SELECT password FROM users--
 sleep 0.5
 check "a body that poses as a name stays out of the log" 0 "$(events | grep -c hunter2 || true)"
 
+echo "== repeated attacks"
+check "a repeated attack is still blocked" "403 403" "$(code standard /repeat/.env) $(code standard /repeat/.env)"
+sleep 0.5
+repeat() { events | grep '"path":"/repeat/.env"' | grep '"rules":\[{"name":"crowdsecurity/vpatch-env-access"' | grep -c "$1" || true; }
+check "both are logged with their rule" 2 "$(repeat '"action":"blocked"')"
+check "only the first asked the engine" 1 "$(repeat '"engine_ms"')"
+
 echo "== bodies"
 head -c 200000000 /dev/zero >"$tmp/big"
 check "a 200 MB upload passes" 200 \

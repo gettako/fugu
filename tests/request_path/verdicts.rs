@@ -304,3 +304,85 @@ async fn an_unreachable_engine_counts_as_down_and_not_as_slow() {
         assert_eq!(bench.get("block", "/").await, 200);
     }
 }
+
+/// A scanner sends the same attack again and again. Each repeat within seconds costs no engine check,
+/// and is still refused, logged and counted (gettako/fugu#1).
+#[tokio::test]
+async fn a_repeated_attack_is_answered_from_the_last_verdict() {
+    let bench = Bench::new().await;
+    for _ in 0..3 {
+        assert_eq!(bench.get("block", "/evil").await, 403);
+    }
+    assert_eq!(bench.engine.calls(), 1);
+    let events = bench.events().await;
+    let events: Vec<serde_json::Value> = events
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(events.len(), 3);
+    for (i, event) in events.iter().enumerate() {
+        assert_eq!(event["action"], "blocked");
+        assert_eq!(event["rules"][0]["name"], "native_rule:942100");
+        assert_eq!(event["engine_ms"].is_null(), i > 0, "{event}");
+    }
+    assert_eq!(bench.get("monitor", "/evil").await, 200);
+    assert_eq!(bench.get("monitor", "/evil").await, 200);
+    assert_eq!(bench.engine.calls(), 2, "another service asks for itself");
+    assert_eq!(bench.events().await.matches("would_block").count(), 2);
+}
+
+/// Only the very same request gets the remembered verdict, and only a refusal is remembered.
+#[tokio::test]
+async fn only_the_same_refused_request_skips_the_engine() {
+    let bench = Bench::new().await;
+    let send = |line: &'static str, more: String, body: &'static [u8]| {
+        let bench = &bench;
+        async move { status(&bench.send("block", line, &more, body).await) }
+    };
+    assert_eq!(
+        send("POST /evil", from(1) + "Content-Length: 1\r\n", b"a").await,
+        403
+    );
+    assert_eq!(bench.engine.calls(), 1);
+    for (line, more, body) in [
+        (
+            "POST /evil",
+            from(2) + "Content-Length: 1\r\n",
+            b"a" as &[u8],
+        ),
+        ("POST /evil", from(1) + "Content-Length: 1\r\n", b"b"),
+        ("POST /evil?x", from(1) + "Content-Length: 1\r\n", b"a"),
+        ("PUT /evil", from(1) + "Content-Length: 1\r\n", b"a"),
+        (
+            "POST /evil",
+            from(1) + "Content-Length: 1\r\nX-A: 1\r\n",
+            b"a",
+        ),
+    ] {
+        let before = bench.engine.calls();
+        assert_eq!(send(line, more.clone(), body).await, 403);
+        assert_eq!(bench.engine.calls(), before + 1, "{line} {more:?} {body:?}");
+    }
+    assert_eq!(send("GET /", from(1), b"").await, 200);
+    assert_eq!(send("GET /", from(1), b"").await, 200);
+    assert_eq!(bench.backend.calls(), 2);
+    assert_eq!(
+        bench.engine.calls(),
+        8,
+        "an allowed request is asked about every time"
+    );
+}
+
+#[tokio::test]
+async fn a_new_policy_forgets_the_remembered_verdicts() {
+    let bench = Bench::new().await;
+    assert_eq!(bench.get("block", "/evil").await, 403);
+    let policy = r#"{"revision": 8, "services": {
+        "block": {"backend": "http://127.0.0.1:1", "mode": "block"}}}"#;
+    bench
+        .handle
+        .apply(serde_json::from_str(policy).unwrap())
+        .unwrap();
+    assert_eq!(bench.get("block", "/evil").await, 403);
+    assert_eq!(bench.engine.calls(), 2);
+}

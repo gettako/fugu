@@ -37,6 +37,7 @@ use crate::{
     log::{self, Event, Log, RequestInfo},
     page::{self, Visitor, Why},
     policy::{self, Mode, Policy, Profile, Service},
+    recent::{self, Recent},
 };
 
 /// Set by Traefik to say which service a request is for.
@@ -77,6 +78,7 @@ pub struct Fugu {
     engines: Engines,
     backends: Client<Connector, Replay>,
     bans: Bans,
+    recent: Recent,
     budget: Arc<Budget>,
     log: Arc<Log>,
     draining: AtomicBool,
@@ -94,6 +96,7 @@ impl Fugu {
                 .pool_idle_timeout(IDLE_BACKEND)
                 .build(Connector(Duration::from_secs(5))),
             bans: Bans::default(),
+            recent: Recent::default(),
             budget: Arc::default(),
             log,
             draining: AtomicBool::new(false),
@@ -102,11 +105,12 @@ impl Fugu {
     }
 
     /// Replaces the policy, or keeps the current one when the new one cannot be applied. A service
-    /// whose `mode` or `ban` changes starts with no bans.
+    /// whose `mode` or `ban` changes starts with no bans, and no verdict is remembered.
     pub fn apply(&self, policy: Policy) -> Result<(), String> {
         check(&policy, &self.engines)?;
         let new = Arc::new(policy);
         let old = std::mem::replace(&mut *self.policy.write().unwrap(), new.clone());
+        self.recent.clear();
         self.bans.retain(|name| {
             let settings = |policy: &Policy| policy.services.get(name).map(|s| (s.mode, s.ban));
             settings(&old) == settings(&new)
@@ -269,9 +273,30 @@ impl Fugu {
                 .expect("checked with the policy"),
         };
         let started = Instant::now();
-        let (uri, headers) = (question.uri, question.headers);
-        let mut verdict = engine.ask(question).await;
+        let (uri, headers, body) = (question.uri, question.headers, question.body.clone());
+        let request = recent::Request {
+            service: &info.service,
+            client_ip: question.client_ip,
+            method: question.method,
+            uri,
+            version: question.version,
+            headers,
+            body: &body,
+        };
+        // No request is hashed while nothing was refused in the last seconds.
+        let key = (!self.recent.is_empty(started)).then(|| self.recent.key(&request));
+        let remembered = key.and_then(|key| self.recent.find(key, started));
+        let asked = remembered.is_none();
+        let mut verdict = match remembered {
+            Some(rules) => Verdict::Block(rules),
+            None => engine.ask(question).await,
+        };
         let rules = match &mut verdict {
+            Verdict::Block(rules) if asked => {
+                let key = key.unwrap_or_else(|| self.recent.key(&request));
+                self.recent.keep(key, rules.clone(), Instant::now());
+                std::mem::take(rules)
+            }
             Verdict::Block(rules) => std::mem::take(rules),
             _ => Vec::new(),
         };
@@ -316,7 +341,8 @@ impl Fugu {
             user_agent,
             status: refusal.map(|why| why.status().as_u16()),
             rules,
-            engine_ms: Some(started.elapsed().as_millis() as u64),
+            // Missing when the verdict is the one the engine gave the same request a moment ago.
+            engine_ms: asked.then(|| started.elapsed().as_millis() as u64),
             detail,
             ..Event::default()
         });

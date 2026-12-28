@@ -23,6 +23,9 @@ Fugu has no release yet. This is what the first one will hold so far.
   unchecked one.
 - **REST APIs work with `strict`.** `PUT`, `PATCH` and `DELETE` are no longer refused.
 - **Up to 10,000 fields** in a request with `standard`. CrowdSec alone stops at 1,000.
+- **A repeated attack costs no check.** When the same request is refused again within 5 seconds,
+  Fugu uses the last verdict instead of asking CrowdSec. It is still refused, logged and counted for
+  bans.
 - **Events as JSON lines** name the rules that matched. They hold the query
   and user agent of a request that matched, without passwords and tokens, and never bodies, cookies or
   auth headers.

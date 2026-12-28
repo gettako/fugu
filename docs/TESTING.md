@@ -14,6 +14,7 @@ do not prove.
 | Real traffic | A service with real visitors in monitor mode: which honest requests match a rule |
 | Real traffic | Whether 10 matches in a minute is the right limit for a ban. It is an estimate |
 | Real traffic | Whether 8 MB per visitor is enough for many people behind one address who upload at once |
+| Real traffic | How much a real scanner's repeats save with remembered refusals, and whether 5 seconds and 256 are right. Both are estimates |
 | Installation | HTTPS with a certificate resolver |
 | Installation | An existing Traefik instead of the one in `deploy/` |
 | Installation | Updating with `git pull` |

@@ -161,6 +161,11 @@ A ban is logged once, when it begins. The requests it refuses are not logged; th
 Values are replaced by `***` when the name of the parameter looks like a credential, such as
 `password`, `token`, `code` or `signature`. Other values can still be personal, like an email address.
 
+`engine_ms` is how long CrowdSec took. It is missing when the very same request, from the same
+address to the same service, was refused less than 5 seconds before: that verdict is used again, so
+a scanner that repeats an attack costs no check. A new policy forgets these verdicts. An allowed
+request is always checked.
+
 `engine_down` and `engine_up` mark an outage of CrowdSec. Requests during it are not logged one by
 one; `engine_up` gives their number. Other lines concern Fugu itself: `started`, `policy_applied`,
 `policy_refused`, `backend_error`, `accept_error` and `events_dropped`.
@@ -180,6 +185,7 @@ These are fixed and need no setting. What Fugu lets through or wrongly refuses i
 | Large requests with CrowdSec at once | 2 with `strict` | They wait for a place |
 | Time to wait for a place, part of the time for a verdict | 75 ms | `503` in block mode |
 | Memory for requests that are sending a body | 64 MB, and 8 MB per visitor | `503` in block mode |
+| Refused requests whose verdict is used again | 256, for 5 seconds each | The engine is asked |
 
 A request is large when its address, cookies and inspected body have 2 KB or more together.
 

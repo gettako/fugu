@@ -7,7 +7,7 @@ const MAX_RULES: usize = 16;
 const MAX_VARIABLES: usize = 8;
 const MAX_NAME: usize = 64;
 
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Rule {
     pub name: String,
     pub variables: Vec<String>,

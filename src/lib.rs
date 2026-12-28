@@ -12,6 +12,7 @@ pub mod log;
 mod page;
 pub mod policy;
 mod proxy;
+mod recent;
 mod rules;
 
 pub use body::{LIMIT as BODY_LIMIT, TEXT_LIMIT};
