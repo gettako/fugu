@@ -43,7 +43,7 @@ Only Traefik should be able to reach Fugu: it trusts the headers Traefik sets.
 | `mode` | `monitor` | `off`, `monitor` (only report) or `block` |
 | `profile` | `standard` | `standard` or `strict` |
 | `allow` | none | Addresses that are never inspected |
-| `exclusions` | none | Rules that do not apply to a path of this service |
+| `exclusions` | none | Rules that do not apply to a path of this service, or to one field on it |
 | `fail_closed` | `false` | Whether requests are refused with `503` while CrowdSec is down, in block mode |
 | `ban` | never | How long to shut out an address that keeps attacking, such as `30m` or `4h` |
 | `bans` | none | Addresses to shut out now, see [Bans](#bans) |
@@ -89,6 +89,18 @@ rule and cannot be excluded, see [Limitations](limitations.md).
 
 `/notes` covers exactly that path. `/notes/*` covers everything below it, but not `/notes` itself.
 Paths that could lead elsewhere, such as `/notes/../login`, never get an exclusion.
+
+With a `field`, the rule is skipped in that field only, and still applies to the rest of the request.
+Take the name from the `variables` of the event. This suits a text editor whose content may look like
+an attack:
+
+```json
+{ "path": "/posts/*", "rule": "native_rule:941100", "field": "ARGS.content" }
+```
+
+Only names with a dot are fields. `ARGS` alone in an event stands for a field whose name Fugu does
+not show, and cannot be excluded. CrowdSec cannot skip a rule for one field, so Fugu asks it a second
+time without the rule, and only when the rule matched nothing else. The time limit is for both.
 
 ### Bans
 

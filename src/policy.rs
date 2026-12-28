@@ -100,12 +100,21 @@ impl Service {
         (!left.is_zero()).then(|| (ban.id.clone(), left))
     }
 
-    /// The rules to skip for this path, separated by commas.
+    /// The rules to skip in single fields of this path.
+    pub fn excluded_fields(&self, path: &str) -> Vec<(String, String)> {
+        self.exclusions
+            .iter()
+            .filter(|exclusion| exclusion.covers(path))
+            .filter_map(|e| Some((e.rule.clone(), e.field.clone()?)))
+            .collect()
+    }
+
+    /// The rules to skip for all of this path, separated by commas.
     pub fn excluded(&self, path: &str) -> String {
         let rules: Vec<&str> = self
             .exclusions
             .iter()
-            .filter(|exclusion| exclusion.covers(path))
+            .filter(|exclusion| exclusion.field.is_none() && exclusion.covers(path))
             .map(|exclusion| exclusion.rule.as_str())
             .collect();
         rules.join(",")

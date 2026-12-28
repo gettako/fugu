@@ -145,6 +145,42 @@ pub async fn engine(seen: Arc<Seen>) -> SocketAddr {
     .await
 }
 
+/// Has the rules `one`, `two` and `slow`, which look for their name in the query. Like a virtual
+/// patch, the first that matches ends the check, so nothing says that the next would match too.
+pub async fn engine_with_rules(seen: Arc<Seen>) -> SocketAddr {
+    http(move |request| {
+        let seen = seen.clone();
+        async move {
+            let (headers, _) = seen.record(request).await;
+            let uri = headers["x-crowdsec-appsec-uri"].to_str().unwrap();
+            let query = uri.split_once('?').map_or("", |(_, query)| query);
+            let excluded = headers
+                .get("x-fugu-exclude")
+                .map_or("", |names| names.to_str().unwrap());
+            for rule in ["one", "slow", "two"] {
+                let fields: Vec<String> = query
+                    .split('&')
+                    .filter_map(|pair| pair.split_once('='))
+                    .filter(|(_, value)| value.contains(rule))
+                    .map(|(name, _)| format!("ARGS.{name}"))
+                    .collect();
+                if fields.is_empty() || excluded.split(',').any(|name| name == rule) {
+                    continue;
+                }
+                if rule == "slow" {
+                    sleep(Duration::from_secs(2)).await;
+                }
+                let rules = serde_json::json!([{"name": rule, "variables": fields}]);
+                let action = format!("fugu:{rules}");
+                let body = serde_json::json!({"action": action, "http_status": 403});
+                return answer(403, body.to_string());
+            }
+            answer(200, r#"{"action":"allow","http_status":200}"#)
+        }
+    })
+    .await
+}
+
 pub async fn backend(seen: Arc<Seen>) -> SocketAddr {
     http(move |mut request| {
         let seen = seen.clone();
@@ -205,6 +241,11 @@ impl Bench {
                 "notes": {"backend": "http://B", "mode": "block", "exclusions": [
                     {"path": "/notes/*", "rule": "native_rule:942100"},
                     {"path": "/notes/new", "rule": "crowdsecurity/some-rule"}]},
+                "fields": {"backend": "http://B", "mode": "block", "exclusions": [
+                    {"path": "/edit", "rule": "one", "field": "ARGS.text"},
+                    {"path": "/edit", "rule": "two", "field": "ARGS.text"},
+                    {"path": "/both", "rule": "whole"},
+                    {"path": "/both", "rule": "one", "field": "ARGS.text"}]},
                 "ban": {"backend": "http://B", "mode": "block", "ban": "4h",
                     "allow": ["203.0.113.0/24"]},
                 "would-ban": {"backend": "http://B", "ban": "4h"},

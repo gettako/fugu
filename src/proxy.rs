@@ -226,6 +226,7 @@ impl Fugu {
                     headers: &parts.headers,
                     body: inspected,
                     exclude: service.excluded(path.path()),
+                    exclude_fields: service.excluded_fields(path.path()),
                 };
                 if let Some((why, id)) = self.judge(service, ban, question, info).await {
                     return self.refuse(why, &id, &visitor, body.into_rest());

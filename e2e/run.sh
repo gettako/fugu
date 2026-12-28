@@ -81,6 +81,18 @@ for path in '/notes/../login' '/notes/%2e%2e/login' '/notes/..%2flogin' '/notes/
   check "$path does not borrow the exclusion" "4.." "$(code strict "$path${sqli#/}")"
 done
 
+attack="1' OR '1'='1"
+form() { code strict "$1" --data-urlencode "$2=$attack" --data-urlencode "id=${3:-1}"; }
+json() { code strict /edit -H 'Content-Type: application/json' --data "{\"$1\": \"$attack\"}"; }
+check "a field without its rule may hold SQL" 200 "$(form /edit text)"
+check "another field may not" 403 "$(form /edit body)"
+check "nor another field next to it" 403 "$(form /edit text "$attack")"
+check "nor the field on another page" 403 "$(form /login text)"
+check "other rules still apply to the field" 403 "$(code strict /edit --data-urlencode 'text=<script>alert(1)</script>')"
+check "nor a rule without an exclusion in the field" 403 \
+  "$(code strict /edit --data-urlencode "text=1' UNION SELECT password FROM users--")"
+check "a field of a JSON body" "200 403" "$(json text) $(json body)"
+
 echo "== bans"
 for _ in $(seq 9); do code banning /.env >/dev/null; done
 check "nine attacks do not ban" 200 "$(code banning /)"

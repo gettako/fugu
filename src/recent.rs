@@ -125,6 +125,7 @@ mod tests {
         vec![Rule {
             name: "native_rule:942100".into(),
             variables: Vec::new(),
+            cut: false,
         }]
     }
 

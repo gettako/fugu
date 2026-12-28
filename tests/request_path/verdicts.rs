@@ -10,7 +10,7 @@ use tokio::{
     time::sleep,
 };
 
-use crate::bench::{Bench, status};
+use crate::bench::{Bench, Seen, engine_with_rules, status};
 
 #[tokio::test]
 async fn an_allowed_request_reaches_the_backend_clean() {
@@ -118,6 +118,44 @@ async fn exclusions_reach_the_engine_for_their_path_and_service_only() {
         let sent = bench.engine.header("x-fugu-exclude");
         assert_eq!(sent, expected, "{service} {path}");
     }
+}
+
+#[tokio::test]
+async fn a_rule_is_skipped_in_one_field_and_nowhere_else() {
+    let seen = Arc::<Seen>::default();
+    let address = engine_with_rules(seen.clone()).await;
+    let bench = Bench::with_engine(seen, address).await;
+    let many = format!("/edit?{}id=one", "text=one&".repeat(20));
+    for (path, expected, calls) in [
+        ("/edit?text=hello", 200, 1),
+        ("/edit?text=one", 200, 2),
+        ("/edit?text=one-two", 200, 3),
+        // The same rule in another field, also behind many of the skipped one.
+        ("/edit?text=one&id=one", 403, 1),
+        ("/edit?Text=one", 403, 1),
+        (many.as_str(), 403, 1),
+        // A rule that the first answer says nothing about.
+        ("/edit?text=one&id=two", 403, 2),
+        ("/edit?id=two", 403, 1),
+        ("/other?text=one", 403, 1),
+        ("/both?text=one", 200, 2),
+        // The second question has no more time than the first left.
+        ("/edit?text=one&id=slow", 503, 2),
+    ] {
+        let before = bench.engine.calls();
+        assert_eq!(bench.get("fields", path).await, expected, "{path}");
+        assert_eq!(bench.engine.calls() - before, calls, "{path}");
+        if path.starts_with("/both") {
+            assert_eq!(bench.engine.header("x-fugu-exclude"), "whole,one");
+        }
+    }
+    let events = bench.events().await;
+    assert!(
+        events.contains(r#""query":"text=one&id=two","#)
+            && events.contains(r#"[{"name":"two","variables":["ARGS.id"]}]"#),
+        "{events}"
+    );
+    assert_eq!(events.matches(r#""action":"blocked""#).count(), 6);
 }
 
 /// A slow verdict must neither pass nor, however often it happens, open the circuit breaker.

@@ -51,6 +51,9 @@ const PER_VISITOR: usize = 3;
 /// When to stop counting on an answer.
 const LOST: Duration = Duration::from_secs(30);
 
+/// Names rules that `crowdsec/fugu.yaml` takes out for the request.
+const EXCLUDE: &str = "x-fugu-exclude";
+
 const FAILURES_TO_OPEN: u32 = 3;
 const OPEN_FOR: Duration = Duration::from_secs(1);
 
@@ -77,6 +80,8 @@ pub struct Question<'a> {
     pub body: Bytes,
     /// Names of rules to skip, separated by commas.
     pub exclude: String,
+    /// Names of rules, each with a field where it does not apply.
+    pub exclude_fields: Vec<(String, String)>,
 }
 
 impl Question<'_> {
@@ -187,7 +192,7 @@ impl Engine {
         }
     }
 
-    pub async fn ask(&self, question: Question<'_>) -> Verdict {
+    pub async fn ask(&self, mut question: Question<'_>) -> Verdict {
         if self.is_open() {
             return Verdict::Skipped;
         }
@@ -202,7 +207,8 @@ impl Engine {
             let Ok(place) = timeout(QUEUE, place).await else {
                 return Verdict::Timeout;
             };
-            let call = call(self.client.clone(), self.request(question, uri));
+            let fields = std::mem::take(&mut question.exclude_fields);
+            let call = judge(self.client.clone(), self.request(question, uri), fields);
             // On its own, because the place is taken until the engine is done.
             let answer = tokio::spawn(async move {
                 let verdict = timeout(LOST, call).await;
@@ -259,7 +265,7 @@ impl Engine {
             copy(header::USER_AGENT).unwrap_or_else(empty),
         );
         if !q.exclude.is_empty() {
-            set("x-fugu-exclude", text(&q.exclude));
+            set(EXCLUDE, text(&q.exclude));
         }
         let version = if q.version == Version::HTTP_10 {
             "10"
@@ -315,6 +321,49 @@ impl Engine {
                 ..Event::default()
             });
         }
+    }
+}
+
+/// The engine can only take a whole rule out. So a request that a rule blocks for excluded fields
+/// alone is asked about again without that rule: the others may not have been tried yet.
+async fn judge(
+    client: Client<Connector, Full<Bytes>>,
+    mut request: Request<Full<Bytes>>,
+    fields: Vec<(String, String)>,
+) -> Verdict {
+    if fields.is_empty() {
+        return call(client, request).await;
+    }
+    let mut excluded: Vec<String> = Vec::new();
+    loop {
+        let verdict = call(client.clone(), request.clone()).await;
+        let Verdict::Block(rules) = &verdict else {
+            return verdict;
+        };
+        let before = excluded.len();
+        for rule in rules {
+            let of_rule: Vec<&str> = fields
+                .iter()
+                .filter(|(name, _)| *name == rule.name)
+                .map(|(_, field)| field.as_str())
+                .collect();
+            // A rule can be there more than once, so all of its entries have to agree.
+            if !excluded.contains(&rule.name)
+                && rules
+                    .iter()
+                    .all(|r| r.name != rule.name || r.is_only_in(&of_rule))
+            {
+                excluded.push(rule.name.clone());
+            }
+        }
+        if excluded.len() == before {
+            return verdict;
+        }
+        let mut names = excluded[before..].join(",");
+        if let Some(old) = request.headers().get(EXCLUDE) {
+            names = format!("{},{names}", old.to_str().expect("checked rule names"));
+        }
+        request.headers_mut().insert(EXCLUDE, text(&names));
     }
 }
 

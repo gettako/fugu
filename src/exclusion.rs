@@ -1,8 +1,11 @@
-//! Rules that are switched off for one path of one service.
+//! Rules that are switched off for one path of one service, or for one field on it.
 
 use serde::Deserialize;
 
-/// Read from `{"path": "/notes/*", "rule": "native_rule:942100"}`.
+use crate::rules::names_a_field;
+
+/// Read from `{"path": "/notes/*", "rule": "native_rule:942100"}`, with an optional
+/// `"field": "ARGS.content"`.
 #[derive(Debug, Deserialize)]
 #[serde(try_from = "Raw")]
 pub struct Exclusion {
@@ -10,6 +13,8 @@ pub struct Exclusion {
     /// The path ended in `/*`, so it stands for everything below it.
     below: bool,
     pub rule: String,
+    /// As an event names it. The rule still applies to everything else in the request.
+    pub field: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -17,12 +22,13 @@ pub struct Exclusion {
 struct Raw {
     path: String,
     rule: String,
+    field: Option<String>,
 }
 
 impl TryFrom<Raw> for Exclusion {
     type Error = String;
 
-    fn try_from(Raw { path, rule }: Raw) -> Result<Self, String> {
+    fn try_from(Raw { path, rule, field }: Raw) -> Result<Self, String> {
         let (start, below) = match path.strip_suffix('*') {
             Some(start) if start.ends_with('/') => (start, true),
             _ => (path.as_str(), false),
@@ -43,10 +49,14 @@ impl TryFrom<Raw> for Exclusion {
         if !valid {
             return Err(format!("rule {rule:?} is not a name from an event"));
         }
+        if let Some(field) = field.as_deref().filter(|field| !names_a_field(field)) {
+            return Err(format!("field {field:?} must look like ARGS.content"));
+        }
         Ok(Self {
             path: start.to_owned(),
             below,
             rule,
+            field,
         })
     }
 }
@@ -128,6 +138,35 @@ mod tests {
             "/notes/x%00",
         ] {
             assert!(!notes.covers(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_field_has_a_name() {
+        let read = |field: &str| {
+            let entry = serde_json::json!({"path": "/", "rule": "native_rule:1", "field": field});
+            serde_json::from_value::<Exclusion>(entry)
+        };
+        for field in [
+            "ARGS.content",
+            "ARGS.json.a.0.b",
+            "REQUEST_COOKIES.a-b",
+            "ARGS.a[]",
+        ] {
+            assert_eq!(read(field).unwrap().field.as_deref(), Some(field));
+        }
+        // An event calls a field ARGS when its name is not one that Fugu shows.
+        for field in [
+            "",
+            "ARGS",
+            "ARGS.",
+            ".content",
+            "content",
+            "ARGS_NAMES.a",
+            "ARGS.a b",
+            "args.a",
+        ] {
+            assert!(read(field).is_err(), "{field}");
         }
     }
 

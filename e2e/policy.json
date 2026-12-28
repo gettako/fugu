@@ -9,7 +9,9 @@
       "exclusions": [
         { "path": "/notes/*", "rule": "native_rule:942100" },
         { "path": "/env/.env", "rule": "crowdsecurity/vpatch-env-access" },
-        { "path": "/env/.env", "rule": "native_rule:930130" }
+        { "path": "/env/.env", "rule": "native_rule:930130" },
+        { "path": "/edit", "rule": "native_rule:942100", "field": "ARGS.text" },
+        { "path": "/edit", "rule": "native_rule:942100", "field": "ARGS.json.text" }
       ]
     },
     "closed": { "backend": "http://whoami", "mode": "block", "fail_closed": true },
