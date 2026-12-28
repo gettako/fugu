@@ -13,7 +13,7 @@ use std::{
 use serde::Serialize;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use crate::rules::Rule;
+use crate::{rules::Rule, took::Times};
 
 const QUEUE: usize = 1024;
 
@@ -40,6 +40,11 @@ pub struct Event {
     pub engine_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub count: Option<u64>,
+    /// The two of `checks`, which is about many requests and names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub took_ms: Option<Times>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }

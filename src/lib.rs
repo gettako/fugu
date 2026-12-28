@@ -14,6 +14,7 @@ pub mod policy;
 mod proxy;
 mod recent;
 mod rules;
+mod took;
 
 pub use body::{LIMIT as BODY_LIMIT, TEXT_LIMIT};
 pub use proxy::{Engines, Fugu, SERVICE_HEADER, serve};

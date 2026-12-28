@@ -107,6 +107,12 @@ check "banned again" 403 "$(code banning /)"
 policy "s['lifted'] = ['$(events | grep '"action":"banned"' | tail -1 | sed 's/.*"id":"\([^"]*\)".*/\1/')']" banning
 check "lifting ends a ban that Fugu began" 200 "$(code banning /)"
 
+echo "== check times"
+code standard / >/dev/null
+sleep 0.5
+check "the times of all checks are logged" "[1-9][0-9]*" \
+  "$(events | grep -cE '"action":"checks","service":"standard","took_ms":\[\[[0-9]+,[0-9]+\]' || true)"
+
 echo "== rules in events"
 sleep 0.5
 named() { events | grep -c "\"action\":\"$1\".*\"rules\":\[{\"name\":\"$2\",\"variables\":\[\"$3\"\]}\]" || true; }

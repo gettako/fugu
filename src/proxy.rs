@@ -38,6 +38,7 @@ use crate::{
     page::{self, Visitor, Why},
     policy::{self, Mode, Policy, Profile, Service},
     recent::{self, Recent},
+    took::Took,
 };
 
 /// Set by Traefik to say which service a request is for.
@@ -79,6 +80,7 @@ pub struct Fugu {
     backends: Client<Connector, Replay>,
     bans: Bans,
     recent: Recent,
+    took: Took,
     budget: Arc<Budget>,
     log: Arc<Log>,
     draining: AtomicBool,
@@ -97,6 +99,7 @@ impl Fugu {
                 .build(Connector(Duration::from_secs(5))),
             bans: Bans::default(),
             recent: Recent::default(),
+            took: Took::default(),
             budget: Arc::default(),
             log,
             draining: AtomicBool::new(false),
@@ -299,6 +302,17 @@ impl Fugu {
             Some(rules) => Verdict::Block(rules),
             None => engine.ask(question).await,
         };
+        if !matches!(verdict, Verdict::Skipped) {
+            let now = Instant::now();
+            for (service, times) in self.took.add(&info.service, now - started, now) {
+                self.log.write(Event {
+                    action: "checks",
+                    service: Some(service),
+                    took_ms: Some(times),
+                    ..Event::default()
+                });
+            }
+        }
         let rules = match &mut verdict {
             Verdict::Block(rules) if asked => {
                 let key = key.unwrap_or_else(|| self.recent.key(&request));

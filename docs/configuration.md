@@ -172,6 +172,15 @@ address to the same service, was refused less than 5 seconds before: that verdic
 a scanner that repeats an attack costs no check. A new policy forgets these verdicts. An allowed
 request is always checked.
 
+`checks` comes for each service once a minute, with the first request after it. It counts all
+checks by the milliseconds they took at most, those of requests that passed too, and says nothing
+about who sent them. The time includes the wait for a free place at CrowdSec, and `250` also holds what
+was slower:
+
+```json
+{ "action": "checks", "service": "shop", "took_ms": [[3, 812], [5, 90], [20, 4]] }
+```
+
 `engine_down` and `engine_up` mark an outage of CrowdSec. Requests during it are not logged one by
 one; `engine_up` gives their number. Other lines concern Fugu itself: `started`, `policy_applied`,
 `policy_refused`, `backend_error`, `accept_error` and `events_dropped`.

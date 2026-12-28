@@ -26,6 +26,7 @@ Fugu has no release yet. This is what the first one will hold so far.
 - **A repeated attack costs no check.** When the same request is refused again within 5 seconds,
   Fugu uses the last verdict instead of asking CrowdSec. It is still refused, logged and counted for
   bans.
+- **How long checks take** is logged for each service once a minute, over all requests.
 - **Events as JSON lines** name the rules that matched. They hold the query
   and user agent of a request that matched, without passwords and tokens, and never bodies, cookies or
   auth headers.
