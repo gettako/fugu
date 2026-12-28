@@ -43,7 +43,7 @@ impl Why {
             Self::Banned(_) => (
                 "banned",
                 "Your address is blocked for now",
-                "Too many of its requests were blocked.",
+                "Many of its requests looked like attacks, or the owner of this site banned it.",
             ),
             Self::TooLarge => ("too_large", "This request is too large", MISTAKE),
             Self::Unchecked => ("unchecked", "This request could not be checked", LATER),
