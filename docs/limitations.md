@@ -18,6 +18,7 @@ Start every service in `monitor` and look at its events before you switch to `bl
 | A body sent with `Content-Encoding: gzip` | `strict` | `403` `native_rule:920450` | Send it uncompressed |
 | Text that contains SQL or HTML, as in a blog editor or a documentation tool | `strict` | `403` | Exclude the rules in the event for that path |
 | Text, a form, JSON or XML of more than 32 KB | `strict` | `413` | Use `standard` for that service. File uploads as `multipart/form-data` may be larger |
+| Text, a form, JSON or XML below 32 KB, on a small or busy CPU. On 2026-12-29 JSON of 20 KB was refused with half a CPU for CrowdSec, and at times JSON of 31 KB on a fast desktop | `strict` | `503`, no verdict within 150 ms | Send smaller parts, give the server more CPU, or use `standard` for that service |
 | One long text field in an upload | `strict` | `503`, no verdict within 150 ms | Use `standard` for that service |
 
 ## Attacks it lets through

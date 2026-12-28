@@ -178,7 +178,7 @@ These are fixed and need no setting. What Fugu lets through or wrongly refuses i
 | What | Limit | Beyond it |
 | --- | --- | --- |
 | Inspected part of a body | 128 KB | The rest passes unseen, with a `body_truncated` event |
-| Text, form, JSON or XML with `strict` | 32 KB | `413` in block mode, with a `body_too_large_blocked` event |
+| Text, form, JSON or XML with `strict` | 32 KB, less on a [small or busy CPU](limitations.md#honest-requests-it-refuses) | `413` in block mode, with a `body_too_large_blocked` event |
 | Headers of a request | 32 KB | `431` |
 | Time for a verdict | 150 ms | `503` in block mode |
 | Requests with CrowdSec at once, for each profile | 8, and 3 per visitor | They wait for a place |
