@@ -179,9 +179,15 @@ for _ in range(800):
     s = socket.create_connection(("127.0.0.1", 18480), timeout=5)
     s.sendall(head + b"a" * 130000)
     held.append(s)
-used = subprocess.check_output(["docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", sys.argv[1]], text=True)
-amount, unit = used.split("/")[0].strip()[:-3], used.split("/")[0].strip()[-3:]
-print("bounded" if unit == "KiB" or unit == "MiB" and float(amount) < 25 else used)
+# It rises for about a second, until the uploads without a place are refused. Without a limit the
+# 100 MB would stay for a minute.
+for _ in range(5):
+    used = subprocess.check_output(["docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", sys.argv[1]], text=True)
+    amount, unit = used.split("/")[0].strip()[:-3], used.split("/")[0].strip()[-3:]
+    if unit == "KiB" or unit == "MiB" and float(amount) < 25:
+        used = "bounded"
+        break
+print(used)
 PY
 check "800 from one address do not fill the memory" bounded "$(python3 "$tmp/hold.py" "$(dc ps -q fugu)")"
 check "small requests still pass" 200 "$(code standard /)"

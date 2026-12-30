@@ -20,10 +20,11 @@ do not prove.
 | Installation | Updating to a newer version with `git checkout` |
 | Proxies | A real CDN in front of Traefik with `trusted_proxies` |
 | Visitors | IPv6 through Traefik. Unit tests cover the `/64` |
-| Platforms | ARM64 |
+| Platforms | ARM64 on a server. The tests run on it for every release |
 | Resources | The requirements of 2026-12-27 on a small server, CPU included |
 | Tako | Two real servers and Let's Encrypt itself. By hand the second node was a Docker inside Docker, and the certificates came from Pebble |
 | Tako | Images from a registry on the internet, and the daily rule update over several days |
+| Resources | How far memory rises for a moment when thousands upload at once. On 2026-12-31, 800 unfinished uploads from one address took up to 55 MB for about a second, and 73 MB in buffers of the kernel, then 9 MB in all |
 | Endurance | Days of running: memory, open connections and a full log disk |
 
 ## Passed by hand
