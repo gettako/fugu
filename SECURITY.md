@@ -5,7 +5,7 @@ you for reporting one privately.
 
 ## Supported Versions
 
-Fugu has no release yet. Only the current `main` branch receives security fixes.
+Only the newest release and the current `main` branch receive security fixes.
 
 ## Reporting a Vulnerability
 
@@ -20,7 +20,7 @@ Please include:
 
 - What an attacker can do, and what they need for it.
 - Steps to reproduce it, or a minimal proof of concept.
-- The commit hash, and the versions of Traefik and CrowdSec.
+- The version or commit of Fugu, and the versions of Traefik and CrowdSec.
 - The policy of the service involved: mode, profile and allowed addresses.
 
 ### What counts

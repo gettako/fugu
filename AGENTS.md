@@ -3,7 +3,7 @@
 Fugu is an optional WAF add-on for [Tako](https://github.com/gettako/tako). It sits between
 Traefik and a protected service, asks CrowdSec AppSec for a verdict, then allows, blocks and logs.
 
-Status: in development, without a release. Tako installs it on a node as an experiment.
+Status: early releases. Tako installs it on a node as an experiment.
 
 ## Read first
 
@@ -64,6 +64,8 @@ Status: in development, without a release. Tako installs it on a node as an expe
 - No AI co-author or attribution trailers in commits or PRs.
 - The root commit, `initial commit`, is the only exception to the format.
 - A change that users notice gets a line in `CHANGELOG.md`, under `Unreleased`.
+- A release is the owner's decision: set the version in `Cargo.toml` and `Cargo.lock`, name it in
+  `CHANGELOG.md`, then push the tag `v<version>`. The workflow tests, packs and publishes it.
 - Commit finished, tested parts and push them to `main`; no pull request is needed for now.
 - Force push only when the owner asks for it in that request, and use `--force-with-lease`.
 

@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Fugu has no release yet. This is what the first one will hold so far.
+## [0.1.0] - 2026-12-31
+
+The first release. Start every service in monitor mode, and read
+[what Fugu cannot do](https://github.com/gettako/fugu/blob/v0.1.0/docs/limitations.md) before you rely
+on it.
+
+Each archive below holds the image `fugu:0.1.0` for one architecture. `docker load` reads it as it is.
 
 ### Added
 
@@ -56,4 +62,4 @@ Fugu has no release yet. This is what the first one will hold so far.
 - **The CrowdSec configuration Fugu needs** in `crowdsec/`. It goes into CrowdSec's own image, v1.8.3 or
   newer.
 - WebSocket connections pass after their first request was checked.
-- An [installation guide](docs/installation.md) with a ready stack in `deploy/`.
+- An [installation guide](https://github.com/gettako/fugu/blob/v0.1.0/docs/installation.md) with a ready stack in `deploy/`.

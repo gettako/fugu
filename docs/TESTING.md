@@ -17,7 +17,7 @@ do not prove.
 | Real traffic | How much a real scanner's repeats save with remembered refusals, and whether 5 seconds and 256 are right. Both are estimates |
 | Installation | HTTPS with a certificate resolver |
 | Installation | An existing Traefik instead of the one in `deploy/` |
-| Installation | Updating with `git pull` |
+| Installation | Updating to a newer version with `git checkout` |
 | Proxies | A real CDN in front of Traefik with `trusted_proxies` |
 | Visitors | IPv6 through Traefik. Unit tests cover the `/64` |
 | Platforms | ARM64 |

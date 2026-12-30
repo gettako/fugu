@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="Status: in development" src="https://img.shields.io/badge/status-in_development-c25a3c?style=for-the-badge" />
+  <img alt="Status: early release" src="https://img.shields.io/badge/status-early_release-c25a3c?style=for-the-badge" />
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-1d3b4f?style=for-the-badge" /></a>
   <a href="Cargo.toml"><img alt="Written in Rust" src="https://img.shields.io/badge/rust-1.100-1d3b4f?style=for-the-badge&logo=rust" /></a>
 </p>
@@ -28,8 +28,9 @@
 </p>
 
 > [!WARNING]
-> Fugu is in development and has no release. Tako installs it as an experiment on its nightly channel,
-> where each node builds it from this repository.
+> Fugu is young: start every service in monitor mode, and read its [limitations](docs/limitations.md).
+> Tako installs it as an experiment on its nightly channel, where each node builds it from this
+> repository.
 
 <p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/requests-dark.png"><img src="docs/images/requests-light.png" alt="The requests that Fugu caught, from all services, in the Tako console" width="100%"></picture>

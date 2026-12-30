@@ -4,8 +4,7 @@ This sets up Fugu, CrowdSec and Traefik on one server with Docker, protects an e
 then your own.
 
 > [!WARNING]
-> Fugu has no release yet, so you build it from source. Try it on a server where an outage does no
-> harm. Do not add it by hand to a server that Tako manages: Tako writes its own Traefik files and
+> Fugu is young. Try it on a server where an outage does no harm. Do not add it by hand to a server that Tako manages: Tako writes its own Traefik files and
 > [installs Fugu itself](https://docs.gettako.dev/fugu/install).
 
 You need Linux, Docker with Compose, `git`, `curl` and `openssl`, and port 80 free.
@@ -13,7 +12,7 @@ You need Linux, Docker with Compose, `git`, `curl` and `openssl`, and port 80 fr
 ## 1. Get Fugu
 
 ```bash
-git clone https://github.com/gettako/fugu.git && cd fugu/deploy
+git clone --branch v0.1.0 https://github.com/gettako/fugu.git && cd fugu/deploy
 ```
 
 All further commands run in this `deploy` folder. Your settings go into `.env` and `config/`, which
@@ -164,10 +163,11 @@ New rules, for example once a day. Requests pass unchecked while CrowdSec restar
 docker compose exec crowdsec sh -c 'cscli hub update && cscli hub upgrade' && docker compose restart crowdsec
 ```
 
-A new version of Fugu:
+A new version of Fugu, here `v0.1.0`. The [releases](https://github.com/gettako/fugu/releases) name the
+newest one:
 
 ```bash
-git pull && docker compose up -d --build
+git fetch --tags && git checkout v0.1.0 && docker compose up -d --build
 ```
 
 CrowdSec keeps its alerts, which hold query values and matched text, for 7 days. List them with
