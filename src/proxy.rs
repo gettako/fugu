@@ -17,6 +17,7 @@ use hyper::{
     HeaderMap, Method, Request, Response, StatusCode, Uri,
     body::{Body, Bytes, Incoming},
     header::{self, HeaderName, HeaderValue},
+    http::uri::Authority,
     server::conn::http1,
     service::service_fn,
     upgrade::OnUpgrade,
@@ -46,7 +47,8 @@ use crate::{
 
 /// Set by Traefik to say which service a request is for.
 pub const SERVICE_HEADER: &str = "x-fugu-service";
-/// Set by the route too, when the policy names no backend: one or more addresses to take turns with.
+/// Set by the route too, when the policy names no backend: one or more addresses to take turns with,
+/// and `host=` with the name they know themselves by when that is not the one the visitor used.
 pub const BACKEND_HEADER: &str = "x-fugu-backend";
 
 /// The time a visitor has to send the part of the body that is inspected, and again for the rest
@@ -99,7 +101,7 @@ impl Fugu {
             backends: Client::builder(TokioExecutor::new())
                 .pool_timer(TokioTimer::new())
                 .pool_idle_timeout(IDLE_BACKEND)
-                .build(Connector(Duration::from_secs(5))),
+                .build(Connector::new(Duration::from_secs(5))),
             bans: Bans::default(),
             recent: Recent::default(),
             took: Took::default(),
@@ -155,10 +157,10 @@ impl Fugu {
         }
 
         let backend = match &service.backend {
-            Some(backend) => Some(backend.clone()),
+            Some(backend) => Some((backend.clone(), None)),
             None => self.routed(request.headers()),
         };
-        let Some(backend) = backend else {
+        let Some((backend, host)) = backend else {
             self.log
                 .note("backend_error", format!("{name}: no backend in the route"));
             return plain(StatusCode::MISDIRECTED_REQUEST);
@@ -306,6 +308,9 @@ impl Fugu {
         let mut target = backend.into_parts();
         target.path_and_query = Some(path);
         *forward.uri_mut() = Uri::from_parts(target).expect("a checked backend and a checked path");
+        if let Some(host) = host {
+            forward.headers_mut().insert(header::HOST, host);
+        }
         frame(&mut forward);
         if websocket {
             ask_for_websocket(forward.headers_mut());
@@ -313,21 +318,29 @@ impl Fugu {
         self.forward(forward, upgrade, &name, &visitor).await
     }
 
-    /// The next of the backends the route names. One wrong address makes the whole list wrong.
-    fn routed(&self, headers: &HeaderMap) -> Option<Uri> {
+    /// The next of the backends the route names, and the `Host` it wants. One wrong word makes the
+    /// whole list wrong.
+    fn routed(&self, headers: &HeaderMap) -> Option<(Uri, Option<HeaderValue>)> {
         let mut lines = headers.get_all(BACKEND_HEADER).iter();
         let (Some(line), None) = (lines.next(), lines.next()) else {
             return None;
         };
-        let backends: Option<Vec<Uri>> = line
-            .to_str()
-            .ok()?
+        let line = line.to_str().ok()?.trim_ascii();
+        let (host, backends) = match line.strip_prefix("host=") {
+            Some(rest) => {
+                let (host, backends) = rest.split_once(' ')?;
+                host.parse::<Authority>().ok()?;
+                (Some(HeaderValue::from_str(host).ok()?), backends)
+            }
+            None => (None, line),
+        };
+        let backends: Option<Vec<Uri>> = backends
             .split_ascii_whitespace()
             .map(policy::parse_backend)
             .collect();
         let mut backends = backends.filter(|list| !list.is_empty())?;
         let turn = self.turn.fetch_add(1, Ordering::Relaxed) % backends.len();
-        Some(backends.swap_remove(turn))
+        Some((backends.swap_remove(turn), host))
     }
 
     /// Returns the reason and id of the refusal, or `None` when the request may pass. The id is empty

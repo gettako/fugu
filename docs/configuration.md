@@ -184,6 +184,17 @@ X-Fugu-Service: shop
 X-Fugu-Backend: http://shop-1:3000 http://shop-2:3000
 ```
 
+A backend can also be on another server:
+
+```yaml
+X-Fugu-Backend: host=panel.example.com https://panel.example.com
+```
+
+- **`https://`** needs a certificate from a public authority for the name in the address. Fugu refuses
+  any other one with `502`.
+- **`host=`** comes first and is the `Host` that the backends get. Without it they get the one of the
+  visitor. The check, the rules and the log always use the one of the visitor.
+
 **Set both headers in the same middleware.** Traefik then replaces what a visitor sent. If only
 `X-Fugu-Service` were set, a visitor could choose where Fugu sends the request.
 

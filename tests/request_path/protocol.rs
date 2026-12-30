@@ -133,6 +133,28 @@ async fn a_route_can_name_the_backends() {
     assert_eq!(status(&answer), 403);
 }
 
+/// A backend outside Tako often serves many names, and does not know the one the visitor used.
+#[tokio::test]
+async fn a_route_can_name_the_host_for_the_backend() {
+    let bench = Bench::new().await;
+    let seen = Arc::<Seen>::default();
+    let address = backend(seen.clone()).await;
+    let route = format!("X-Fugu-Backend: host=panel.test:8080 http://{address}\r\n");
+    let answer = bench.send("routed", "GET /x", &route, b"").await;
+    assert_eq!(status(&answer), 200);
+    assert_eq!(seen.header("host"), "panel.test:8080");
+    assert_eq!(
+        bench.engine.header("x-crowdsec-appsec-host"),
+        "shop.test",
+        "the check sees what the visitor sent"
+    );
+
+    // Without TLS on the other side, nothing may go out in the clear.
+    let route = format!("X-Fugu-Backend: https://{address}\r\n");
+    let answer = bench.send("routed", "GET /x", &route, b"").await;
+    assert_eq!((status(&answer), seen.calls()), (502, 1));
+}
+
 #[tokio::test]
 async fn a_backend_in_the_policy_cannot_be_overruled() {
     let bench = Bench::new().await;
@@ -152,8 +174,12 @@ async fn a_route_with_a_wrong_backend_is_refused() {
     for route in [
         "",
         "X-Fugu-Backend: \r\n",
-        "X-Fugu-Backend: https://a\r\n",
+        "X-Fugu-Backend: ftp://a\r\n",
         "X-Fugu-Backend: http://a/path\r\n",
+        "X-Fugu-Backend: host=a\r\n",
+        "X-Fugu-Backend: host=a/b http://127.0.0.1:1\r\n",
+        "X-Fugu-Backend: host= http://127.0.0.1:1\r\n",
+        "X-Fugu-Backend: http://127.0.0.1:1 host=a\r\n",
         "X-Fugu-Backend: http://127.0.0.1:1 nonsense/\r\n",
         "X-Fugu-Backend: http://a\r\nX-Fugu-Backend: http://b\r\n",
     ] {

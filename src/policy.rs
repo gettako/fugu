@@ -132,14 +132,16 @@ fn yes() -> bool {
 fn backend<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uri>, D::Error> {
     let text = String::deserialize(d)?;
     parse_backend(&text).map(Some).ok_or_else(|| {
-        serde::de::Error::custom(format!("backend {text:?} must look like http://host:port"))
+        serde::de::Error::custom(format!(
+            "backend {text:?} must look like http://host:port or https://host"
+        ))
     })
 }
 
 pub fn parse_backend(text: &str) -> Option<Uri> {
     let uri: Uri = text.parse().ok()?;
-    let plain = uri.scheme_str() == Some("http") && uri.path() == "/" && uri.query().is_none();
-    plain.then_some(uri)
+    let known = matches!(uri.scheme_str(), Some("http" | "https"));
+    (known && uri.path() == "/" && uri.query().is_none()).then_some(uri)
 }
 
 /// Reads the bans, and keeps the longest for each address.
@@ -230,7 +232,7 @@ mod tests {
     #[test]
     fn mistakes_are_refused() {
         for service in [
-            r#"{"backend":"https://app"}"#,
+            r#"{"backend":"ftp://app"}"#,
             r#"{"backend":"http://app/path"}"#,
             r#"{"backend":"app:3000"}"#,
             r#"{"backend":"http://app","mode":"blok"}"#,

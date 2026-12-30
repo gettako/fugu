@@ -26,6 +26,8 @@ Fugu has no release yet. This is what the first one will hold so far.
 - **A repeated attack costs no check.** When the same request is refused again within 5 seconds,
   Fugu uses the last verdict instead of asking CrowdSec. It is still refused, logged and counted for
   bans.
+- **Services on another server.** A route can name a backend with `https://`, and the `Host` that it
+  wants.
 - **An exclusion can name a field**, so a rule is skipped for a text editor and still protects the rest of
   the page.
 - **How long checks take** is logged for each service once a minute, over all requests.

@@ -172,7 +172,7 @@ impl Engine {
         let client = Client::builder(TokioExecutor::new())
             .pool_timer(TokioTimer::new())
             .pool_idle_timeout(Duration::from_secs(30))
-            .build(Connector(CONNECT));
+            .build(Connector::new(CONNECT));
         let (name, large) = match profile {
             Profile::Standard => ("standard", None),
             Profile::Strict => ("strict", Some(Arc::new(Semaphore::new(LARGE_AT_ONCE)))),
