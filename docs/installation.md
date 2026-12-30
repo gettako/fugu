@@ -117,7 +117,7 @@ HTTPS is Traefik's job and works as without Fugu: add an entry point for port 44
 
 ### You already run Traefik
 
-Remove `traefik` from `compose.yml`, connect your Traefik to `fugu_default`, and give its file
+Remove `traefik` from `compose.yaml`, connect your Traefik to `fugu_default`, and give its file
 provider `config/traefik/fugu.yml` and one file per service.
 
 Behind Cloudflare or another proxy, Fugu sees the proxy's address as the visitor's. See
@@ -130,7 +130,7 @@ stops generic SQL injection and cross-site scripting. It costs more memory and t
 mistakes, and does not suit services that receive large JSON. See also
 [Limitations](limitations.md).
 
-1. In `compose.yml`, add `crowdsecurity/appsec-crs-inband` to `COLLECTIONS`, and to `fugu`:
+1. In `compose.yaml`, add `crowdsecurity/appsec-crs-inband` to `COLLECTIONS`, and to `fugu`:
 
    ```yaml
    FUGU_APPSEC_STRICT_URL: http://crowdsec:7423/

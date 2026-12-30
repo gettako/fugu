@@ -1,12 +1,12 @@
 #[Start a test stack with Traefik and CrowdSec on 127.0.0.1:18480]
 #[dir: e2e]
 dev:
-    docker compose -f compose.yml up --build --detach
+    docker compose -f compose.yaml up --build --detach
 
 #[Remove the test stack]
 #[dir: e2e]
 dev:stop:
-    docker compose -f compose.yml down --volumes --timeout 1
+    docker compose -f compose.yaml down --volumes --timeout 1
 
 #[Build Fugu for release]
 build:

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Starts the stack in compose.yml, checks the behaviour the specification asks for, removes it.
+# Starts the stack in compose.yaml, checks the behaviour the specification asks for, removes it.
 # Needs docker, curl and python3. KEEP=1 leaves the stack running.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-dc() { docker compose -f compose.yml "$@"; }
+dc() { docker compose -f compose.yaml "$@"; }
 tmp=$(mktemp -d)
 cp policy.json "$tmp/policy.json"
 finish() {
