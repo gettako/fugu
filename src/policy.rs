@@ -11,11 +11,7 @@ use hyper::Uri;
 use ipnet::IpNet;
 use serde::Deserialize;
 
-use crate::{
-    ban::who,
-    exclusion::Exclusion,
-    refusal::{Agent, Path as BlockedPath},
-};
+use crate::{ban::who, custom::Rule, exclusion::Exclusion};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,12 +23,9 @@ pub struct Policy {
     /// Names Tako on the pages for visitors.
     #[serde(default = "yes")]
     pub branding: bool,
-    /// Addresses that no service refuses or inspects. They come before all bans.
+    /// Rules of the operator, which come before everything else. The first that matches decides.
     #[serde(default)]
-    pub allow: Vec<IpNet>,
-    /// Networks that every service in block mode shuts out.
-    #[serde(default)]
-    pub bans: Vec<Banned>,
+    pub rules: Vec<Rule>,
     pub services: HashMap<String, Service>,
 }
 
@@ -46,9 +39,6 @@ pub struct Service {
     pub mode: Mode,
     #[serde(default)]
     pub profile: Profile,
-    /// Addresses that skip the engine.
-    #[serde(default)]
-    pub allow: Vec<IpNet>,
     /// Rules that do not apply to a path.
     #[serde(default)]
     pub exclusions: Vec<Exclusion>,
@@ -61,25 +51,9 @@ pub struct Service {
     /// The ids of bans that end now, though Fugu began them itself.
     #[serde(default)]
     pub lifted: HashSet<String>,
-    /// Paths that are refused without asking the engine, with all below them.
-    #[serde(default)]
-    pub block_paths: Vec<BlockedPath>,
-    /// The same for parts of a user agent.
-    #[serde(default)]
-    pub block_agents: Vec<Agent>,
     /// Refuses requests while the engine is down, in block mode.
     #[serde(default)]
     pub fail_closed: bool,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Banned {
-    #[serde(deserialize_with = "ban_id")]
-    id: String,
-    network: IpNet,
-    /// In seconds since 1970. Without it, for good.
-    until: Option<u32>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -109,25 +83,6 @@ impl Policy {
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
         serde_json::from_slice(&text).map_err(|e| format!("parse {}: {e}", path.display()))
-    }
-
-    /// The ban on this address in all services that lasts longest, and how much longer. That is `None`
-    /// for one without an end.
-    pub fn shuts_out(&self, ip: IpAddr) -> Option<(String, Option<Duration>)> {
-        let (ip, now) = (ip.to_canonical(), SystemTime::now());
-        self.bans
-            .iter()
-            .filter(|ban| ban.network.contains(&ip))
-            .filter_map(|ban| match ban.until {
-                None => Some((ban, None)),
-                Some(until) => {
-                    let until = UNIX_EPOCH + Duration::from_secs(until.into());
-                    let left = until.duration_since(now).ok()?;
-                    (!left.is_zero()).then_some((ban, Some(left)))
-                }
-            })
-            .max_by_key(|(_, left)| left.unwrap_or(Duration::MAX))
-            .map(|(ban, left)| (ban.id.clone(), left))
     }
 
     pub fn needs_strict(&self) -> bool {
@@ -215,12 +170,12 @@ fn shut_out<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HashMap<IpAddr, Sh
 /// The visitor sees it on the page.
 fn check_id(id: &str) -> Result<(), String> {
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err(format!("the id {id:?} of a ban must be letters and digits"));
+        return Err(format!("the id {id:?} must be letters and digits"));
     }
     Ok(())
 }
 
-fn ban_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+pub fn id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let id = String::deserialize(d)?;
     check_id(&id).map_err(serde::de::Error::custom)?;
     Ok(id)
@@ -280,7 +235,7 @@ mod tests {
             r#"{"backend":"app:3000"}"#,
             r#"{"backend":"http://app","mode":"blok"}"#,
             r#"{"backend":"http://app","fail_closed":"yes"}"#,
-            r#"{"backend":"http://app","allow":["10.0.0.0/99"]}"#,
+            r#"{"backend":"http://app","allow":["10.0.0.0/9"]}"#,
             r#"{"backend":"http://app","ban":true}"#,
             r#"{"backend":"http://app","ban":""}"#,
             r#"{"backend":"http://app","ban":"4"}"#,
@@ -325,39 +280,6 @@ mod tests {
             r#"{"id":"01B","address":"203.0.113.7"}"#,
         ] {
             assert!(bans(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn a_network_is_banned_for_a_time_or_for_good() {
-        let policy = parse(
-            r#"{"revision":1,"services":{},"bans":[
-                {"id":"01A","network":"203.0.113.0/24","until":4102444800},
-                {"id":"01B","network":"203.0.113.7/32"},
-                {"id":"01C","network":"198.51.100.0/24","until":1600000000},
-                {"id":"01D","network":"2001:db8::/32"}]}"#,
-        )
-        .unwrap();
-        let ban = |ip: &str| policy.shuts_out(ip.parse().unwrap());
-        assert!(matches!(ban("203.0.113.1"), Some((id, Some(_))) if id == "01A"));
-        assert!(matches!(ban("::ffff:203.0.113.1"), Some((id, _)) if id == "01A"));
-        assert_eq!(
-            ban("203.0.113.7"),
-            Some(("01B".into(), None)),
-            "the longest"
-        );
-        assert_eq!(ban("198.51.100.1"), None, "over");
-        assert_eq!(ban("203.0.114.1"), None);
-        assert_eq!(ban("2001:db8:ffff::1"), Some(("01D".into(), None)));
-        for bad in [
-            r#"{"id":"01A","network":"203.0.113.7"}"#,
-            r#"{"id":"01A","network":"203.0.113.0/33"}"#,
-            r#"{"id":"<b>","network":"203.0.113.0/24"}"#,
-            r#"{"id":"01A","network":"203.0.113.0/24","until":-1}"#,
-            r#"{"id":"01A","network":"203.0.113.0/24","for":"1h"}"#,
-        ] {
-            let json = format!(r#"{{"revision":1,"services":{{}},"bans":[{bad}]}}"#);
-            assert!(parse(&json).is_err(), "{bad}");
         }
     }
 }

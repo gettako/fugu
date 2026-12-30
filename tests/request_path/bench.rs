@@ -231,7 +231,10 @@ impl Bench {
         let backend_seen = Arc::<Seen>::default();
         let backend_address = backend(backend_seen.clone()).await;
         let mut policy: Policy = serde_json::from_str(
-            &r#"{"revision": 7, "trusted_proxies": ["198.51.100.0/24"], "services": {
+            &r#"{"revision": 7, "trusted_proxies": ["198.51.100.0/24"], "rules": [
+                {"id": "01BAN", "action": "allow", "service": "ban", "any": [[{"field": "ip", "is": "in", "values": ["203.0.113.0/24"]}]]},
+                {"id": "01OFFICE", "action": "allow", "service": "office", "any": [[{"field": "ip", "is": "in", "values": ["203.0.113.0/24"]}]]}],
+            "services": {
                 "block": {"backend": "http://B", "mode": "block"},
                 "strict": {"backend": "http://B", "mode": "block", "profile": "strict"},
                 "strict-monitor": {"backend": "http://B", "profile": "strict"},
@@ -246,12 +249,11 @@ impl Bench {
                     {"path": "/edit", "rule": "two", "field": "ARGS.text"},
                     {"path": "/both", "rule": "whole"},
                     {"path": "/both", "rule": "one", "field": "ARGS.text"}]},
-                "ban": {"backend": "http://B", "mode": "block", "ban": "4h",
-                    "allow": ["203.0.113.0/24"]},
+                "ban": {"backend": "http://B", "mode": "block", "ban": "4h"},
                 "would-ban": {"backend": "http://B", "ban": "4h"},
                 "off": {"backend": "http://B", "mode": "off"},
                 "routed": {"mode": "block"},
-                "office": {"backend": "http://B", "mode": "block", "allow": ["203.0.113.0/24"]}
+                "office": {"backend": "http://B", "mode": "block"}
             }}"#
             .replace("//B", &format!("//{backend_address}")),
         )

@@ -1,6 +1,7 @@
 //! The path every protected request takes.
 
 use std::{
+    cell::OnceCell,
     convert::Infallible,
     future::Future,
     net::{IpAddr, SocketAddr},
@@ -32,13 +33,14 @@ use crate::{
     body::{self, Replay, drain},
     budget::Budget,
     connect::Connector,
+    custom::{self, Action, Seen},
     engine::{Engine, Question, Verdict},
     headers::{ask_for_websocket, client_ip, frame, is_text, is_websocket, strip_hop_by_hop},
     log::{self, Event, Log, RequestInfo},
     page::{self, Visitor, Why},
     policy::{self, Mode, Policy, Profile, Service},
     recent::{self, Recent},
-    refusal,
+    rules::Rule,
     took::Took,
 };
 
@@ -163,24 +165,44 @@ impl Fugu {
         };
 
         let client_ip = client_ip(request.headers(), peer, &policy);
-        let allowed = policy::contains(&policy.allow, client_ip)
-            || policy::contains(&service.allow, client_ip);
-        let inspect = service.mode != Mode::Off && !allowed;
-        let visitor = Visitor::new(client_ip, request.headers(), policy.branding);
         // A proxy's own address stands for many visitors.
-        let one_visitor = inspect && !policy::contains(&policy.trusted_proxies, client_ip);
+        let proxy = policy::contains(&policy.trusted_proxies, client_ip);
+        let rule = (service.mode != Mode::Off)
+            .then(|| {
+                let sent = |name| lossy(request.headers().get(name));
+                let seen = Seen {
+                    ip: client_ip,
+                    proxy,
+                    method: request.method().as_str(),
+                    host: &sent(header::HOST),
+                    path: path.path(),
+                    user_agent: &sent(header::USER_AGENT),
+                    parts: OnceCell::new(),
+                };
+                custom::find(&policy.rules, &name, &seen)
+            })
+            .flatten();
+        let mode = match rule.map(|rule| rule.action) {
+            Some(Action::Allow) => Mode::Off,
+            Some(Action::Watch) => Mode::Monitor,
+            Some(Action::Deny) | None => service.mode,
+        };
+        let inspect = mode != Mode::Off;
+        let refused = rule.filter(|rule| rule.action == Action::Deny);
+        let visitor = Visitor::new(client_ip, request.headers(), policy.branding);
+        let one_visitor = inspect && !proxy && rule.is_none_or(|rule| rule.action == Action::Deny);
         let ban = service.ban.filter(|_| one_visitor);
         let banned = || {
             ban.and_then(|_| self.bans.find(&name, client_ip, Instant::now()))
-                .or_else(|| service.shuts_out(client_ip))
+                .or_else(|| service.shuts_out(client_ip).filter(|_| one_visitor))
                 .map(|(id, left)| (id, Some(left)))
-                .or_else(|| policy.shuts_out(client_ip))
         };
-        if one_visitor
-            && service.mode == Mode::Block
-            && let Some((id, left)) = banned()
-        {
-            return self.refuse(Why::Banned(left), &id, &visitor, request.into_body());
+        if mode == Mode::Block {
+            let denied = refused.filter(|rule| rule.is_ban());
+            let denied = denied.map(|rule| (rule.id.clone(), rule.left()));
+            if let Some((id, left)) = denied.or_else(banned) {
+                return self.refuse(Why::Banned(left), &id, &visitor, request.into_body());
+            }
         }
         let websocket = is_websocket(request.headers());
         let upgrade = websocket.then(|| hyper::upgrade::on(&mut request));
@@ -190,13 +212,11 @@ impl Fugu {
 
         let (parts, body) = request.into_parts();
         let agent = || lossy(parts.headers.get(header::USER_AGENT));
-        let (paths, agents) = (&service.block_paths, &service.block_agents);
-        let refused = inspect
-            .then(|| refusal::find(paths, agents, path.path(), agent))
-            .flatten();
+        // Bans are not logged, or whoever is banned could fill the log.
+        let refused = refused.filter(|rule| !rule.is_ban());
         let body = if let Some(rule) = refused {
             let id = Ulid::generate().to_string();
-            let block = service.mode == Mode::Block;
+            let block = mode == Mode::Block;
             self.log.write(Event {
                 id: Some(id.clone()),
                 action: if block { "blocked" } else { "would_block" },
@@ -216,7 +236,11 @@ impl Fugu {
                     .contains_key(header::USER_AGENT)
                     .then(|| log::cut(agent(), log::MAX_USER_AGENT)),
                 status: block.then(|| Why::Blocked.status().as_u16()),
-                rules: vec![rule],
+                rules: vec![Rule {
+                    name: format!("fugu:{}", rule.id),
+                    variables: Vec::new(),
+                    cut: false,
+                }],
                 ..Event::default()
             });
             if block {
@@ -253,7 +277,7 @@ impl Fugu {
                 None
             };
             if let Some(why) = unchecked {
-                if let Some((why, id)) = self.pass_over(why, service.mode, info) {
+                if let Some((why, id)) = self.pass_over(why, mode, info) {
                     return self.refuse(why, &id, &visitor, body.into_rest());
                 }
             } else {
@@ -267,7 +291,7 @@ impl Fugu {
                     exclude: service.excluded(path.path()),
                     exclude_fields: service.excluded_fields(path.path()),
                 };
-                if let Some((why, id)) = self.judge(service, ban, question, info).await {
+                if let Some((why, id)) = self.judge(service, mode, ban, question, info).await {
                     return self.refuse(why, &id, &visitor, body.into_rest());
                 }
             }
@@ -311,6 +335,7 @@ impl Fugu {
     async fn judge(
         &self,
         service: &Service,
+        mode: Mode,
         ban: Option<Duration>,
         question: Question<'_>,
         info: RequestInfo,
@@ -362,7 +387,7 @@ impl Fugu {
             Verdict::Block(rules) => std::mem::take(rules),
             _ => Vec::new(),
         };
-        let block = service.mode == Mode::Block;
+        let block = mode == Mode::Block;
         let closed = block && service.fail_closed;
         // Honest requests that are logged for another reason keep theirs to themselves.
         let query = uri

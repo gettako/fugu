@@ -134,10 +134,12 @@ async fn the_policy_bans_and_lifts_an_address() {
             format!(r#""{name}": {{"backend": "http://127.0.0.1:1", {settings}{more}}}"#)
         };
         let policy = format!(
-            r#"{{"revision": 8, "trusted_proxies": ["192.0.2.200/32", "127.0.0.0/8"], "services": {{{}, {}, {}, {}}}}}"#,
+            r#"{{"revision": 8, "trusted_proxies": ["192.0.2.200/32", "127.0.0.0/8"],
+                "rules": [{{"id": "01ALLOW", "action": "allow", "service": "allow", "any": [[{{"field": "ip", "is": "in", "values": ["192.0.2.0/24"]}}]]}}],
+                "services": {{{}, {}, {}, {}}}}}"#,
             service("ban", r#""mode": "block", "ban": "4h""#),
             service("block", r#""mode": "block""#),
-            service("allow", r#""mode": "block", "allow": ["192.0.2.0/24"]"#),
+            service("allow", r#""mode": "block""#),
             service("monitor", r#""mode": "monitor""#),
         );
         bench.handle.apply(serde_json::from_str(&policy).unwrap())
@@ -192,7 +194,7 @@ async fn the_policy_bans_and_lifts_an_address() {
 }
 
 #[tokio::test]
-async fn a_network_is_banned_from_all_services_and_allow_comes_first() {
+async fn a_network_is_banned_from_all_services_and_the_first_rule_decides() {
     let bench = Bench::new().await;
     let from = |ip: &str| format!("X-Forwarded-For: {ip}\r\n");
     let get = async |service: &str, ip: &str| {
@@ -200,14 +202,15 @@ async fn a_network_is_banned_from_all_services_and_allow_comes_first() {
         (status(&answer), answer)
     };
     let service = |name: &str, mode: &str| {
-        format!(
-            r#""{name}": {{"backend": "http://127.0.0.1:1", "mode": "{mode}",
-                "block_paths": ["/.env"], "block_agents": ["sqlmap"]}}"#
-        )
+        format!(r#""{name}": {{"backend": "http://127.0.0.1:1", "mode": "{mode}"}}"#)
     };
     let policy = format!(
         r#"{{"revision": 8, "trusted_proxies": ["192.0.2.200/32", "127.0.0.0/8"],
-            "allow": ["192.0.2.7/32"], "bans": [{{"id": "01NET", "network": "192.0.2.0/24"}}],
+            "rules": [
+                {{"id": "01HOME", "action": "allow", "any": [[{{"field": "ip", "is": "in", "values": ["192.0.2.7/32"]}}]]}},
+                {{"id": "01WATCH", "action": "watch", "any": [[{{"field": "ip", "is": "in", "values": ["192.0.2.8/32"]}}]]}},
+                {{"id": "01NET", "action": "deny", "any": [[{{"field": "ip", "is": "in", "values": ["192.0.2.0/24"]}}]]}},
+                {{"id": "01ENV", "action": "deny", "any": [[{{"field": "path", "is": "below", "values": ["/.env"]}}]]}}],
             "services": {{{}, {}, {}, {}}}}}"#,
         service("ban", "block"),
         service("block", "block"),
@@ -229,12 +232,18 @@ async fn a_network_is_banned_from_all_services_and_allow_comes_first() {
     assert_eq!(get("monitor", "192.0.2.1").await.0, 502);
     assert_eq!(get("off", "192.0.2.1").await.0, 502);
 
-    // All three kinds of rule match this one.
+    // The later rules match this one too.
     let calls = bench.engine.calls();
-    let headers = format!("{}User-Agent: sqlmap\r\n", from("192.0.2.7"));
-    let answer = bench.send("block", "GET /.env", &headers, b"").await;
+    let answer = bench
+        .send("block", "GET /.env", &from("192.0.2.7"), b"")
+        .await;
     assert_eq!(status(&answer), 502, "allowed");
     assert_eq!(bench.engine.calls(), calls);
+    // This one is let in too, but its attacks are reported.
+    let attack = "GET /evil";
+    let answer = bench.send("block", attack, &from("192.0.2.8"), b"").await;
+    assert_eq!(status(&answer), 502, "watched");
     let events = bench.events().await;
-    assert!(!events.contains("blocked"), "{events}");
+    assert!(!events.contains("\"blocked\""), "{events}");
+    assert_eq!(events.matches("\"would_block\"").count(), 1, "{events}");
 }

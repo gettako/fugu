@@ -74,7 +74,7 @@ impl Exclusion {
 
 /// Whether every backend reads this as a path below the one before it. `/notes/../login` and its
 /// disguises must not carry an exclusion for `/notes/*` to another page.
-fn stays_below(rest: &str) -> bool {
+pub fn stays_below(rest: &str) -> bool {
     let lower = rest.to_ascii_lowercase();
     !rest.contains(['\\', ';'])
         && !["%2e", "%2f", "%5c", "%3b", "%25", "%00"]

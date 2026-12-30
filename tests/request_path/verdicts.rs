@@ -430,10 +430,13 @@ async fn a_blocked_path_or_user_agent_stops_before_the_engine() {
     let bench = Bench::new().await;
     let backend = "http://127.0.0.1:1";
     let policy = format!(
-        r#"{{"revision": 8, "services": {{
-            "block": {{"backend": "{backend}", "mode": "block", "ban": "4h",
-                "block_paths": ["/wp-admin"], "block_agents": ["sqlmap"]}},
-            "monitor": {{"backend": "{backend}", "mode": "monitor", "block_paths": ["/wp-admin"]}},
+        r#"{{"revision": 8, "rules": [
+            {{"id": "01AGENT", "action": "deny", "service": "block", "any": [[{{"field": "user_agent", "is": "contains", "values": ["sqlmap"]}}]]}},
+            {{"id": "01PATH", "action": "deny", "service": "block", "any": [[{{"field": "path", "is": "below", "values": ["/wp-admin"]}}]]}},
+            {{"id": "01MON", "action": "deny", "service": "monitor", "any": [[{{"field": "path", "is": "below", "values": ["/wp-admin"]}}]]}}],
+            "services": {{
+            "block": {{"backend": "{backend}", "mode": "block", "ban": "4h"}},
+            "monitor": {{"backend": "{backend}", "mode": "monitor"}},
             "ban": {{"backend": "{backend}", "mode": "block"}}}}}}"#
     );
     bench
@@ -467,8 +470,8 @@ async fn a_blocked_path_or_user_agent_stops_before_the_engine() {
     assert_eq!(events[0]["action"], "blocked");
     assert_eq!(events[0]["status"], 403);
     assert_eq!(events[0]["query"], "token=***");
-    assert_eq!(events[0]["rules"][0]["name"], "fugu:path");
-    assert_eq!(events[12]["rules"][0]["name"], "fugu:user_agent");
+    assert_eq!(events[0]["rules"][0]["name"], "fugu:01PATH");
+    assert_eq!(events[12]["rules"][0]["name"], "fugu:01AGENT");
     assert_eq!(events[12]["user_agent"], "SQLMap/1.9");
     assert_eq!(events[13]["action"], "would_block");
 }
