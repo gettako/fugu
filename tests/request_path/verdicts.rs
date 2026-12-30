@@ -424,3 +424,51 @@ async fn a_new_policy_forgets_the_remembered_verdicts() {
     assert_eq!(bench.get("block", "/evil").await, 403);
     assert_eq!(bench.engine.calls(), 2);
 }
+
+#[tokio::test]
+async fn a_blocked_path_or_user_agent_stops_before_the_engine() {
+    let bench = Bench::new().await;
+    let backend = "http://127.0.0.1:1";
+    let policy = format!(
+        r#"{{"revision": 8, "services": {{
+            "block": {{"backend": "{backend}", "mode": "block", "ban": "4h",
+                "block_paths": ["/wp-admin"], "block_agents": ["sqlmap"]}},
+            "monitor": {{"backend": "{backend}", "mode": "monitor", "block_paths": ["/wp-admin"]}},
+            "ban": {{"backend": "{backend}", "mode": "block"}}}}}}"#
+    );
+    bench
+        .handle
+        .apply(serde_json::from_str(&policy).unwrap())
+        .unwrap();
+    let calls = bench.engine.calls();
+    // More than start a ban. A crawler that follows old links is no attacker.
+    for _ in 0..12 {
+        let answer = bench
+            .send("block", "POST /wp-admin/x?token=hunter2", "", b"abc")
+            .await;
+        assert_eq!(status(&answer), 403);
+    }
+    let agent = "User-Agent: SQLMap/1.9\r\n";
+    let answer = bench.send("block", "GET /", agent, b"").await;
+    assert_eq!(status(&answer), 403);
+    assert_eq!(bench.get("monitor", "/wp-admin").await, 502, "passes");
+    assert_eq!(bench.engine.calls(), calls, "the engine is not asked");
+    assert_eq!(bench.get("block", "/").await, 502, "not banned");
+    assert_eq!(bench.get("ban", "/wp-admin").await, 502, "another service");
+
+    let events = bench.events().await;
+    assert!(!events.contains("hunter2"), "{events}");
+    let events: Vec<serde_json::Value> = events
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .filter(|event: &serde_json::Value| event["rules"].is_array())
+        .collect();
+    assert_eq!(events.len(), 14);
+    assert_eq!(events[0]["action"], "blocked");
+    assert_eq!(events[0]["status"], 403);
+    assert_eq!(events[0]["query"], "token=***");
+    assert_eq!(events[0]["rules"][0]["name"], "fugu:path");
+    assert_eq!(events[12]["rules"][0]["name"], "fugu:user_agent");
+    assert_eq!(events[12]["user_agent"], "SQLMap/1.9");
+    assert_eq!(events[13]["action"], "would_block");
+}

@@ -39,15 +39,19 @@ Only Traefik should be able to reach Fugu: it trusts the headers Traefik sets.
 | `revision` | required | A number that appears in each event |
 | `trusted_proxies` | none | Proxies in front of Traefik, such as a CDN, when finding the visitor's address |
 | `branding` | `true` | Whether the [pages](#pages) name Fugu and Tako |
+| `allow` | none | Addresses that are never refused or inspected, in all services. They come before every ban |
+| `bans` | none | Networks that all services in block mode shut out, see [Bans](#bans) |
 | `backend` | from the route | `http://host:port` of the service. Without it the route has to name it, see [Traefik](#traefik) |
 | `mode` | `monitor` | `off`, `monitor` (only report) or `block` |
 | `profile` | `standard` | `standard` or `strict` |
-| `allow` | none | Addresses that are never inspected |
+| `allow` in a service | none | The same as `allow` above, for this service only |
 | `exclusions` | none | Rules that do not apply to a path of this service, or to one field on it |
 | `fail_closed` | `false` | Whether requests are refused with `503` while CrowdSec is down, in block mode |
 | `ban` | never | How long to shut out an address that keeps attacking, such as `30m` or `4h` |
-| `bans` | none | Addresses to shut out now, see [Bans](#bans) |
+| `bans` in a service | none | Addresses to shut out now, see [Bans](#bans) |
 | `lifted` | none | The ids of bans that end now, see [Bans](#bans) |
+| `block_paths` | none | Paths to refuse, see [Paths and user agents](#paths-and-user-agents) |
+| `block_agents` | none | Parts of user agents to refuse |
 
 `SIGHUP` loads the file again. A policy with a mistake is refused and the current one stays.
 
@@ -115,11 +119,31 @@ whole `/64`, which is usually one customer.
 - **To ban an address yourself,** add it to `bans` with letters and digits as its `id`, and the end in
   seconds since 1970: `{ "id": "scanner1", "address": "203.0.113.7", "until": 1798761600 }`. It
   needs block mode, but not `ban`. The page shows the visitor the `id`.
+- **To ban an address or a network from all services,** add it to `bans` at the top of the policy, next
+  to `services`: `{ "id": "scanner2", "network": "203.0.113.0/24", "until": 1798761600 }`. Without
+  `until` it holds until you take it out.
 - **To end one ban early,** take it out of `bans`, or add the `id` of its `banned` event to `lifted`,
   and load the policy. To end all bans that Fugu began for a service, change or remove its `ban`.
 - **Fugu keeps the bans it began in memory only,** so a restart ends them. The ones in `bans` hold.
 - An address in `allow` is never banned, but also never inspected.
 - An open WebSocket stays open when its address is banned.
+
+### Paths and user agents
+
+`block_paths` refuses scanners that look for software you do not run, and `block_agents` those that
+give their name. CrowdSec is not asked, which saves its time:
+
+```json
+"block_paths": ["/.env", "/wp-admin"],
+"block_agents": ["sqlmap"]
+```
+
+A path covers itself and everything below it. Upper and lower case do not matter, and neither do
+disguises such as `/x/../wp-admin`. A user agent is refused when it contains one of the texts, which
+have at least 3 characters. Anyone can send another user agent, so this stops only the careless.
+
+In monitor mode these requests pass, and are logged as `would_block` without being inspected. They do not
+count towards a `ban`.
 
 ## Traefik
 
@@ -167,6 +191,8 @@ A ban is logged once, when it begins. The requests it refuses are not logged; th
 ```json
 "rules": [{ "name": "native_rule:942100", "variables": ["ARGS.id"] }]
 ```
+
+For a path or user agent that you blocked, the only rule is `fugu:path` or `fugu:user_agent`.
 
 `query` is there when a rule matched, as the visitor sent it and cut after 2 KB:
 

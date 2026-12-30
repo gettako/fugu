@@ -38,6 +38,7 @@ use crate::{
     page::{self, Visitor, Why},
     policy::{self, Mode, Policy, Profile, Service},
     recent::{self, Recent},
+    refusal,
     took::Took,
 };
 
@@ -162,7 +163,9 @@ impl Fugu {
         };
 
         let client_ip = client_ip(request.headers(), peer, &policy);
-        let inspect = service.mode != Mode::Off && !policy::contains(&service.allow, client_ip);
+        let allowed = policy::contains(&policy.allow, client_ip)
+            || policy::contains(&service.allow, client_ip);
+        let inspect = service.mode != Mode::Off && !allowed;
         let visitor = Visitor::new(client_ip, request.headers(), policy.branding);
         // A proxy's own address stands for many visitors.
         let one_visitor = inspect && !policy::contains(&policy.trusted_proxies, client_ip);
@@ -170,6 +173,8 @@ impl Fugu {
         let banned = || {
             ban.and_then(|_| self.bans.find(&name, client_ip, Instant::now()))
                 .or_else(|| service.shuts_out(client_ip))
+                .map(|(id, left)| (id, Some(left)))
+                .or_else(|| policy.shuts_out(client_ip))
         };
         if one_visitor
             && service.mode == Mode::Block
@@ -184,7 +189,41 @@ impl Fugu {
         request.headers_mut().remove(BACKEND_HEADER);
 
         let (parts, body) = request.into_parts();
-        let body = if inspect {
+        let agent = || lossy(parts.headers.get(header::USER_AGENT));
+        let (paths, agents) = (&service.block_paths, &service.block_agents);
+        let refused = inspect
+            .then(|| refusal::find(paths, agents, path.path(), agent))
+            .flatten();
+        let body = if let Some(rule) = refused {
+            let id = Ulid::generate().to_string();
+            let block = service.mode == Mode::Block;
+            self.log.write(Event {
+                id: Some(id.clone()),
+                action: if block { "blocked" } else { "would_block" },
+                request: Some(RequestInfo {
+                    service: name.clone(),
+                    policy_revision: policy.revision,
+                    client_ip,
+                    method: parts.method.to_string(),
+                    host: lossy(parts.headers.get(header::HOST)),
+                    path: path.path().to_owned(),
+                    body_inspected_bytes: 0,
+                    body_truncated: false,
+                }),
+                query: path.query().map(log::shown),
+                user_agent: parts
+                    .headers
+                    .contains_key(header::USER_AGENT)
+                    .then(|| log::cut(agent(), log::MAX_USER_AGENT)),
+                status: block.then(|| Why::Blocked.status().as_u16()),
+                rules: vec![rule],
+                ..Event::default()
+            });
+            if block {
+                return self.refuse(Why::Blocked, &id, &visitor, body);
+            }
+            Replay::stream(body)
+        } else if inspect {
             let size =
                 |(name, value): (&HeaderName, &HeaderValue)| name.as_str().len() + value.len();
             let share = self

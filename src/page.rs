@@ -18,8 +18,8 @@ const LATER: &str = "Try again in a moment.";
 #[derive(Clone, Copy)]
 pub enum Why {
     Blocked,
-    /// Shut out for this much longer.
-    Banned(Duration),
+    /// Shut out for this much longer, or for good.
+    Banned(Option<Duration>),
     TooLarge,
     Unchecked,
     /// The service does not answer.
@@ -40,9 +40,12 @@ impl Why {
     fn text(self) -> (&'static str, &'static str, &'static str) {
         match self {
             Self::Blocked => ("blocked", "This request was blocked", MISTAKE),
-            Self::Banned(_) => (
+            Self::Banned(left) => (
                 "banned",
-                "Your address is blocked for now",
+                match left {
+                    Some(_) => "Your address is blocked for now",
+                    None => "Your address is blocked",
+                },
                 "Many of its requests looked like attacks, or the owner of this site banned it.",
             ),
             Self::TooLarge => ("too_large", "This request is too large", MISTAKE),
@@ -120,7 +123,7 @@ pub fn answer(why: Why, id: &str, visitor: &Visitor) -> Response<String> {
         request_id: (!id.is_empty()).then_some(id),
         time: unreachable.then(|| second(now)),
         until: match why {
-            Why::Banned(left) => Some(second(now + left)),
+            Why::Banned(left) => left.map(|left| second(now + left)),
             _ => None,
         },
     };
@@ -138,7 +141,7 @@ pub fn answer(why: Why, id: &str, visitor: &Visitor) -> Response<String> {
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     let retry = match why {
-        Why::Banned(left) => Some(left.as_secs() + 1),
+        Why::Banned(left) => left.map(|left| left.as_secs() + 1),
         Why::Unchecked | Why::Unreachable => Some(5),
         Why::Blocked | Why::TooLarge => None,
     };
@@ -186,7 +189,7 @@ mod tests {
 
     const ALL: [Why; 5] = [
         Why::Blocked,
-        Why::Banned(Duration::from_secs(1800)),
+        Why::Banned(Some(Duration::from_secs(1800))),
         Why::TooLarge,
         Why::Unchecked,
         Why::Unreachable,
@@ -239,7 +242,9 @@ mod tests {
             "request_id": "01TEST",
         });
         assert_eq!(ask(Why::Blocked, "01TEST"), blocked);
-        assert!(ask(Why::Banned(Duration::from_secs(60)), "01TEST")["until"].is_string());
+        assert!(ask(Why::Banned(Some(Duration::from_secs(60))), "01TEST")["until"].is_string());
+        let for_good = ask(Why::Banned(None), "01TEST");
+        assert!(for_good.get("until").is_none(), "{for_good}");
         let unreachable = ask(Why::Unreachable, "");
         assert_eq!(unreachable["domain"], "shop.test");
         assert!(unreachable["time"].is_string());
@@ -276,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_ban_says_when_to_come_back() {
-        let why = Why::Banned(Duration::from_secs(1800));
+        let why = Why::Banned(Some(Duration::from_secs(1800)));
         let response = answer(why, "", &visitor("shop.test", "text/html"));
         assert_eq!(response.headers()["retry-after"], "1801");
     }

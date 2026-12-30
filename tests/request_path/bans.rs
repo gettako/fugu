@@ -190,3 +190,51 @@ async fn the_policy_bans_and_lifts_an_address() {
         "a new ban is not the lifted one"
     );
 }
+
+#[tokio::test]
+async fn a_network_is_banned_from_all_services_and_allow_comes_first() {
+    let bench = Bench::new().await;
+    let from = |ip: &str| format!("X-Forwarded-For: {ip}\r\n");
+    let get = async |service: &str, ip: &str| {
+        let answer = bench.send(service, "GET /", &from(ip), b"").await;
+        (status(&answer), answer)
+    };
+    let service = |name: &str, mode: &str| {
+        format!(
+            r#""{name}": {{"backend": "http://127.0.0.1:1", "mode": "{mode}",
+                "block_paths": ["/.env"], "block_agents": ["sqlmap"]}}"#
+        )
+    };
+    let policy = format!(
+        r#"{{"revision": 8, "trusted_proxies": ["192.0.2.200/32", "127.0.0.0/8"],
+            "allow": ["192.0.2.7/32"], "bans": [{{"id": "01NET", "network": "192.0.2.0/24"}}],
+            "services": {{{}, {}, {}, {}}}}}"#,
+        service("ban", "block"),
+        service("block", "block"),
+        service("monitor", "monitor"),
+        service("off", "off"),
+    );
+    bench
+        .handle
+        .apply(serde_json::from_str(&policy).unwrap())
+        .unwrap();
+
+    for service in ["ban", "block"] {
+        let (code, page) = get(service, "192.0.2.1").await;
+        assert_eq!(code, 403, "{service}");
+        assert!(page.contains("01NET") && !page.contains("Blocked until"));
+        assert_eq!(get(service, "192.0.3.1").await.0, 502, "outside of it");
+        assert_eq!(get(service, "192.0.2.200").await.0, 502, "a proxy");
+    }
+    assert_eq!(get("monitor", "192.0.2.1").await.0, 502);
+    assert_eq!(get("off", "192.0.2.1").await.0, 502);
+
+    // All three kinds of rule match this one.
+    let calls = bench.engine.calls();
+    let headers = format!("{}User-Agent: sqlmap\r\n", from("192.0.2.7"));
+    let answer = bench.send("block", "GET /.env", &headers, b"").await;
+    assert_eq!(status(&answer), 502, "allowed");
+    assert_eq!(bench.engine.calls(), calls);
+    let events = bench.events().await;
+    assert!(!events.contains("blocked"), "{events}");
+}
