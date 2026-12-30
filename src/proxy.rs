@@ -34,7 +34,7 @@ use crate::{
     body::{self, Replay, drain},
     budget::Budget,
     connect::Connector,
-    custom::{self, Action, Seen},
+    custom::{self, Action, Matches, Seen},
     engine::{Engine, Question, Verdict},
     headers::{ask_for_websocket, client_ip, frame, is_text, is_websocket, strip_hop_by_hop},
     log::{self, Event, Log, RequestInfo},
@@ -86,6 +86,7 @@ pub struct Fugu {
     bans: Bans,
     recent: Recent,
     took: Took,
+    matches: Matches,
     budget: Arc<Budget>,
     log: Arc<Log>,
     draining: AtomicBool,
@@ -105,6 +106,7 @@ impl Fugu {
             bans: Bans::default(),
             recent: Recent::default(),
             took: Took::default(),
+            matches: Matches::default(),
             budget: Arc::default(),
             log,
             draining: AtomicBool::new(false),
@@ -136,6 +138,14 @@ impl Fugu {
         let name = match (names.next(), names.next()) {
             // Traefik's health check is the only caller that names no service.
             (None, _) if request.uri().path() == "/healthz" => {
+                // It comes every second, so nothing has to run in the background.
+                if let Some(matches) = self.matches.report(Instant::now()) {
+                    self.log.write(Event {
+                        action: "rule_matches",
+                        matches: Some(matches),
+                        ..Event::default()
+                    });
+                }
                 return plain(if self.draining.load(Ordering::Relaxed) {
                     StatusCode::SERVICE_UNAVAILABLE
                 } else {
@@ -184,6 +194,9 @@ impl Fugu {
                 custom::find(&policy.rules, &name, &seen)
             })
             .flatten();
+        if let Some(rule) = rule {
+            self.matches.add(&rule.id);
+        }
         let mode = match rule.map(|rule| rule.action) {
             Some(Action::Allow) => Mode::Off,
             Some(Action::Watch) => Mode::Monitor,

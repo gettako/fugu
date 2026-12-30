@@ -254,6 +254,14 @@ was slower:
 { "action": "checks", "service": "shop", "took_ms": [[3, 812], [5, 90], [20, 4]] }
 ```
 
+`rule_matches` counts the requests that each of your [rules](#rules) decided, by the `id` of the
+rule. That includes the ones a ban refused, which have no event of their own. It comes with a request
+for `/healthz`, at most every 10 seconds, and only when a rule matched:
+
+```json
+{ "action": "rule_matches", "matches": { "01SCANNER": 42 } }
+```
+
 `engine_down` and `engine_up` mark an outage of CrowdSec. Requests during it are not logged one by
 one; `engine_up` gives their number. Other lines concern Fugu itself: `started`, `policy_applied`,
 `policy_refused`, `backend_error`, `accept_error` and `events_dropped`.

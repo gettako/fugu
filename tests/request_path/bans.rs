@@ -243,7 +243,12 @@ async fn a_network_is_banned_from_all_services_and_the_first_rule_decides() {
     let attack = "GET /evil";
     let answer = bench.send("block", attack, &from("192.0.2.8"), b"").await;
     assert_eq!(status(&answer), 502, "watched");
+    // Bans have no event, so only the counts tell that they work.
+    let health = "GET /healthz HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+    assert_eq!(status(&bench.raw(health.as_bytes()).await), 204);
     let events = bench.events().await;
     assert!(!events.contains("\"blocked\""), "{events}");
     assert_eq!(events.matches("\"would_block\"").count(), 1, "{events}");
+    let counts = r#""action":"rule_matches","matches":{"01HOME":1,"01NET":3,"01WATCH":1}"#;
+    assert!(events.contains(counts), "{events}");
 }

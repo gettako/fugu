@@ -41,7 +41,8 @@ Fugu has no release yet. This is what the first one will hold so far.
 - **`branding`** in the policy leaves the names Fugu and Tako off the pages.
 - **Exclusions** switch a rule off for one path of one service.
 - **Rules of your own.** Allow or refuse requests by address, network, path, host, method and user agent,
-  for one service or all, with AND, OR and NOT. They cost no question to CrowdSec.
+  for one service or all, with AND, OR and NOT. They cost no question to CrowdSec, and the log counts
+  how many requests each one decided.
 - **Bans** shut out an address after 10 matches in a minute. Off by default, set per service. The
   policy can add bans, lift one, and carry them over a restart.
 - **Limits on memory.** Requests that are sending a body share 64 MB, with 8 MB for each visitor.

@@ -2,8 +2,10 @@
 
 use std::{
     cell::OnceCell,
+    collections::BTreeMap,
     net::IpAddr,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::Mutex,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use ipnet::IpNet;
@@ -123,6 +125,33 @@ fn groups<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Vec<Condition>>,
         return Err(serde::de::Error::custom("a rule needs a condition"));
     }
     Ok(groups)
+}
+
+const REPORT_EVERY: Duration = Duration::from_secs(10);
+
+/// How many requests each rule decided, by its id, since the last report.
+#[derive(Default)]
+pub struct Matches(Mutex<(BTreeMap<String, u32>, Option<Instant>)>);
+
+impl Matches {
+    pub fn add(&self, id: &str) {
+        let counts = &mut self.0.lock().unwrap().0;
+        if let Some(count) = counts.get_mut(id) {
+            *count = count.saturating_add(1);
+        } else {
+            counts.insert(id.to_owned(), 1);
+        }
+    }
+
+    /// Returns what was counted, unless there is nothing or the last report was a moment ago.
+    pub fn report(&self, now: Instant) -> Option<BTreeMap<String, u32>> {
+        let (counts, last) = &mut *self.0.lock().unwrap();
+        if counts.is_empty() || last.is_some_and(|last| now - last < REPORT_EVERY) {
+            return None;
+        }
+        *last = Some(now);
+        Some(std::mem::take(counts))
+    }
 }
 
 /// What the conditions look at.
@@ -272,6 +301,23 @@ fn decoded(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matches_are_reported_together_and_not_too_often() {
+        let (matches, start) = (Matches::default(), Instant::now());
+        assert_eq!(matches.report(start), None);
+        for id in ["01A", "01B", "01A"] {
+            matches.add(id);
+        }
+        let counts = |list: &[(&str, u32)]| {
+            Some(list.iter().map(|(id, n)| ((*id).to_owned(), *n)).collect())
+        };
+        assert_eq!(matches.report(start), counts(&[("01A", 2), ("01B", 1)]));
+        matches.add("01B");
+        assert_eq!(matches.report(start + REPORT_EVERY / 2), None);
+        assert_eq!(matches.report(start + REPORT_EVERY), counts(&[("01B", 1)]));
+        assert_eq!(matches.report(start + 2 * REPORT_EVERY), None);
+    }
 
     /// A rule with one group of these conditions.
     fn rule(action: &str, conditions: &str) -> Result<Rule, serde_json::Error> {

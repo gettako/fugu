@@ -1,6 +1,7 @@
 //! JSON lines on stdout, written by a thread of their own so a slow reader cannot stall requests.
 
 use std::{
+    collections::BTreeMap,
     io::Write,
     net::IpAddr,
     sync::{
@@ -45,6 +46,9 @@ pub struct Event {
     pub service: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub took_ms: Option<Times>,
+    /// Of `rule_matches`: how many requests each rule of the operator decided, by its id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matches: Option<BTreeMap<String, u32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
