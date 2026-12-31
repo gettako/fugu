@@ -47,12 +47,27 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: archives
           merge-multiple: true
+      # Tako pulls ghcr.io/gettako/fugu:1.2.3. These are the images that were tested, not new ones.
+      - name: Publish the image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          image="ghcr.io/gettako/fugu:$version"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for arch in amd64 arm64; do
+            docker load <"archives/fugu-$GITHUB_REF_NAME-linux-$arch.tar.gz"
+            docker tag "fugu:$version" "$image-$arch"
+            docker push "$image-$arch"
+          done
+          docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
       - name: Release with the notes of the changelog
         env:
           GH_TOKEN: ${{ github.token }}

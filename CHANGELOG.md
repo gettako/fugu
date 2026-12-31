@@ -15,6 +15,7 @@ Each archive below holds the image `fugu:0.2.0` for one architecture. `docker lo
 
 - **Rules can take long lists of addresses.** `lists` in the policy holds them under a name, packed, and
   the condition `"field": "ip", "is": "list"` takes them.
+- **The image is on GHCR** as `ghcr.io/gettako/fugu:0.2.0`, for amd64 and arm64.
 
 ## [0.1.0] - 2026-12-31
 
