@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
+Each archive below holds the image `fugu:0.2.0` for one architecture. `docker load` reads it as it is.
+
 ### Added
 
 - **Rules can take long lists of addresses.** `lists` in the policy holds them under a name, packed, and
