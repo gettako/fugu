@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Rules can take long lists of addresses.** `lists` in the policy holds them under a name, packed, and
+  the condition `"field": "ip", "is": "list"` takes them.
+
 ## [0.1.0] - 2026-12-31
 
 The first release. Start every service in monitor mode, and read

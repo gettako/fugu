@@ -475,3 +475,31 @@ async fn a_blocked_path_or_user_agent_stops_before_the_engine() {
     assert_eq!(events[12]["user_agent"], "SQLMap/1.9");
     assert_eq!(events[13]["action"], "would_block");
 }
+
+#[tokio::test]
+async fn an_address_on_a_list_is_refused_unless_nobody_knows_it() {
+    let bench = Bench::new().await;
+    let policy = |list: &str| {
+        let text = format!(
+            r#"{{"revision": 8, "trusted_proxies": ["192.0.2.0/24"],
+            "lists": {{"{list}": "AYDigdgM/wE"}},
+            "rules": [{{"id": "01LIST", "action": "deny", "service": "block",
+                "any": [[{{"field": "ip", "is": "list", "not": true, "values": ["home"]}}]]}}],
+            "services": {{"block": {{"backend": "http://127.0.0.1:1", "mode": "block"}}}}}}"#
+        );
+        serde_json::from_str(&text).unwrap()
+    };
+    let missing = bench.handle.apply(policy("other")).unwrap_err();
+    assert!(missing.contains("home"), "{missing}");
+    bench.handle.apply(policy("home")).unwrap();
+    for (ip, expected) in [
+        ("203.0.113.7", 502),
+        ("198.51.100.7", 403),
+        ("192.0.2.1", 502),
+    ] {
+        let from = format!("X-Forwarded-For: {ip}\r\n");
+        let answer = bench.send("block", "GET /", &from, b"").await;
+        assert_eq!(status(&answer), expected, "{ip}");
+    }
+    assert!(!bench.events().await.contains("01LIST"));
+}

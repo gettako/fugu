@@ -11,7 +11,7 @@ use hyper::Uri;
 use ipnet::IpNet;
 use serde::Deserialize;
 
-use crate::{ban::who, custom::Rule, exclusion::Exclusion};
+use crate::{ban::who, custom::Rule, exclusion::Exclusion, list::List};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +26,9 @@ pub struct Policy {
     /// Rules of the operator, which come before everything else. The first that matches decides.
     #[serde(default)]
     pub rules: Vec<Rule>,
+    /// Addresses under a name, for the rules.
+    #[serde(default)]
+    pub lists: HashMap<String, List>,
     pub services: HashMap<String, Service>,
 }
 

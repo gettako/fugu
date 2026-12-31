@@ -184,6 +184,7 @@ impl Fugu {
                 let sent = |name| lossy(request.headers().get(name));
                 let seen = Seen {
                     ip: client_ip,
+                    lists: &policy.lists,
                     proxy,
                     method: request.method().as_str(),
                     host: &sent(header::HOST),
@@ -617,6 +618,11 @@ pub async fn serve(listener: TcpListener, fugu: Arc<Fugu>, stop: impl Future<Out
 fn check(policy: &Policy, engines: &Engines) -> Result<(), String> {
     if policy.needs_strict() && engines.strict.is_none() {
         return Err("the policy uses the strict profile, but no strict engine is set".into());
+    }
+    for name in policy.rules.iter().flat_map(custom::Rule::lists) {
+        if !policy.lists.contains_key(name) {
+            return Err(format!("a rule takes the list {name:?}, which is missing"));
+        }
     }
     Ok(())
 }

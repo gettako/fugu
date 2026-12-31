@@ -42,6 +42,7 @@ Only Traefik should be able to reach Fugu: it trusts the headers Traefik sets.
 | `trusted_proxies` | none | Proxies in front of Traefik, such as a CDN, when finding the visitor's address |
 | `branding` | `true` | Whether the [pages](#pages) name Fugu and Tako |
 | `rules` | none | Whom to let in or refuse before CrowdSec is asked, see [Rules](#rules) |
+| `lists` | none | Addresses under a name, for the rules, see [Lists](#lists) |
 | `backend` | from the route | `http://host:port` of the service. Without it the route has to name it, see [Traefik](#traefik) |
 | `mode` | `monitor` | `off`, `monitor` (only report) or `block` |
 | `profile` | `standard` | `standard` or `strict` |
@@ -156,7 +157,7 @@ A condition holds when one of its `values` fits. `"not": true` turns it around.
 
 | `field` | `is` |
 | --- | --- |
-| `ip` | `in`, with networks such as `203.0.113.7/32` |
+| `ip` | `in`, with networks such as `203.0.113.7/32`, or `list`, with names of [lists](#lists) |
 | `path` | `equal`, `below` (it or a page below it), `contains` |
 | `user_agent`, `host` | `equal`, `contains` |
 | `method` | `equal` |
@@ -167,7 +168,25 @@ A condition holds when one of its `values` fits. `"not": true` turns it around.
 - **In monitor mode** a refused request passes, and is logged as `would_block` without being inspected.
 - **A `deny` with nothing but `ip` is a ban.** Its requests are not logged, or a banned address could fill
   the log. It does not count for a trusted proxy that names no visitor.
+- **A condition with `list` never holds for such a proxy,** with `not` neither: nobody knows whether the
+  visitor behind it is on the list.
 - Requests that a rule refuses do not count towards a `ban`.
+
+#### Lists
+
+A list is for more networks than fit in `values`, such as those of a country. Tako writes them. It has
+to be short, so it is packed: base64 without padding, holding unsigned LEB128 numbers.
+
+1. The first number says how many IPv4 ranges there are. IPv6 ranges follow until the end.
+2. Each range has two numbers: how many addresses are between it and the range before, or the first
+   address there is, and its size less one. Ranges are in order and do not overlap.
+3. IPv6 counts in networks of `/64`, not in addresses.
+
+`203.0.113.0/24` alone is one range after 3,405,803,776 addresses, with a size of 256:
+
+```json
+"lists": { "home": "AYDigdgM/wE" }
+```
 
 ## Traefik
 

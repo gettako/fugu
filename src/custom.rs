@@ -2,7 +2,7 @@
 
 use std::{
     cell::OnceCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     net::IpAddr,
     sync::Mutex,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -11,7 +11,7 @@ use std::{
 use ipnet::IpNet;
 use serde::Deserialize;
 
-use crate::{exclusion::stays_below, policy};
+use crate::{exclusion::stays_below, list::List, policy};
 
 /// The first rule that matches a request decides.
 #[derive(Debug, Deserialize)]
@@ -49,6 +49,8 @@ struct Condition {
 #[derive(Debug)]
 enum Test {
     Ip(Vec<IpNet>),
+    /// The names of lists.
+    List(Vec<String>),
     Path(Is, Vec<String>),
     UserAgent(Is, Vec<String>),
     Host(Is, Vec<String>),
@@ -60,6 +62,8 @@ enum Test {
 enum Is {
     /// In one of these networks.
     In,
+    /// On one of these lists.
+    List,
     Equal,
     Contains,
     /// This path or one below it.
@@ -99,6 +103,7 @@ impl TryFrom<Raw> for Condition {
                 });
                 Test::Ip(nets.collect::<Result<_, _>>()?)
             }
+            ("ip", Is::List) => Test::List(values),
             ("path", Is::Equal | Is::Below) => {
                 for value in &values {
                     let everything = is == Is::Below && parts(value).is_empty();
@@ -157,6 +162,7 @@ impl Matches {
 /// What the conditions look at.
 pub struct Seen<'a> {
     pub ip: IpAddr,
+    pub lists: &'a HashMap<String, List>,
     /// The address is a proxy's, which stands for many visitors.
     pub proxy: bool,
     pub method: &'a str,
@@ -187,13 +193,26 @@ impl Rule {
 
     /// Whether it looks at nothing but the address, so that it is a ban.
     pub fn is_ban(&self) -> bool {
-        let ip = |condition: &Condition| matches!(condition.test, Test::Ip(_));
+        let ip = |condition: &Condition| matches!(condition.test, Test::Ip(_) | Test::List(_));
         self.action == Action::Deny && self.any.iter().flatten().all(ip)
+    }
+
+    /// The names of the lists it takes.
+    pub fn lists(&self) -> impl Iterator<Item = &String> {
+        let conditions = self.any.iter().flatten();
+        conditions.flat_map(|condition| match &condition.test {
+            Test::List(names) => names.as_slice(),
+            _ => &[],
+        })
     }
 }
 
 impl Condition {
     fn holds(&self, seen: &Seen<'_>, deny: bool) -> bool {
+        // Whoever is behind a proxy may be on the list or not.
+        if seen.proxy && matches!(self.test, Test::List(_)) {
+            return false;
+        }
         // In doubt a request is refused, and never let in.
         self.test.holds(seen, deny != self.not) != self.not
     }
@@ -204,6 +223,9 @@ impl Test {
     fn holds(&self, seen: &Seen<'_>, wide: bool) -> bool {
         match self {
             Self::Ip(nets) => policy::contains(nets, seen.ip) && !(wide && seen.proxy),
+            Self::List(names) => names
+                .iter()
+                .any(|name| seen.lists.get(name).is_some_and(|l| l.contains(seen.ip))),
             Self::Path(is, values) => values.iter().any(|value| {
                 if wide {
                     seen.may_be(*is, value)
@@ -300,6 +322,8 @@ fn decoded(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use super::*;
 
     #[test]
@@ -326,9 +350,12 @@ mod tests {
         ))
     }
 
+    static NO_LISTS: LazyLock<HashMap<String, List>> = LazyLock::new(HashMap::new);
+
     fn seen(path: &str) -> Seen<'_> {
         Seen {
             ip: "203.0.113.7".parse().unwrap(),
+            lists: &NO_LISTS,
             proxy: false,
             method: "GET",
             host: "Shop.example.com:443",
@@ -457,6 +484,53 @@ mod tests {
             ..seen("/")
         };
         assert!(find(&rules[3..], "shop", &proxy).is_none(), "many visitors");
+    }
+
+    #[test]
+    fn a_rule_takes_the_addresses_of_named_lists() {
+        // 203.0.113.0/24 and 2001:db8::/48, then 198.51.100.7
+        let lists = r#""lists":{"a":"AYDigdgM/wGAgICAgLfDgCD//wM","b":"AYfIzbEMAA"}"#;
+        let policy = |action: &str, condition: &str| {
+            serde_json::from_str::<policy::Policy>(&format!(
+                r#"{{"revision":1,{lists},"services":{{}},"rules":[{{"id":"01A","action":"{action}",
+                "any":[[{{"field":"ip","is":"list",{condition}}}]]}}]}}"#
+            ))
+        };
+        let hits = |action: &str, condition: &str, ip: &str, proxy: bool| {
+            let policy = policy(action, condition).unwrap();
+            let seen = Seen {
+                ip: ip.parse().unwrap(),
+                lists: &policy.lists,
+                proxy,
+                ..seen("/")
+            };
+            find(&policy.rules, "shop", &seen).is_some()
+        };
+        let (inside, outside) = (r#""values":["b","a"]"#, r#""not":true,"values":["a"]"#);
+        for ip in [
+            "203.0.113.0",
+            "203.0.113.255",
+            "198.51.100.7",
+            "2001:db8::1",
+        ] {
+            assert!(hits("deny", inside, ip, false), "{ip}");
+        }
+        for ip in [
+            "203.0.114.0",
+            "203.0.112.255",
+            "198.51.100.8",
+            "2001:db8:1::",
+        ] {
+            assert!(!hits("deny", inside, ip, false), "{ip}");
+            assert!(hits("deny", outside, ip, false), "{ip}");
+        }
+        assert!(hits("deny", inside, "::ffff:203.0.113.7", false));
+        // Nobody knows who is behind a proxy.
+        for (condition, ip) in [(inside, "203.0.113.7"), (outside, "192.0.2.1")] {
+            assert!(!hits("deny", condition, ip, true), "{ip}");
+            assert!(!hits("allow", condition, ip, true), "{ip}");
+        }
+        assert!(policy("deny", inside).unwrap().rules[0].is_ban());
     }
 
     #[test]
