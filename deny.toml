@@ -1,4 +1,4 @@
-# Checked by cargo-deny in CI: known holes, licences and the origin of every dependency.
+# Checked by cargo-deny in CI: known holes, licenses and the origin of every dependency.
 [graph]
 targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
 

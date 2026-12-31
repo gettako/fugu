@@ -29,8 +29,8 @@
 
 > [!WARNING]
 > Fugu is young: start every service in monitor mode, and read its [limitations](docs/limitations.md).
-> Tako installs it as an experiment on its nightly channel, where each node builds it from this
-> repository.
+> Tako installs it as an experiment on its nightly channel, where each node downloads the
+> newest build of this repository.
 
 <p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/requests-dark.png"><img src="docs/images/requests-light.png" alt="The requests that Fugu caught, from all services, in the Tako console" width="100%"></picture>
