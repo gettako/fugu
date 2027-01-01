@@ -15,6 +15,7 @@ do not prove.
 | Real traffic | Whether 10 matches in a minute is the right limit for a ban. It is an estimate |
 | Real traffic | Whether 8 MB per visitor is enough for many people behind one address who upload at once |
 | Real traffic | How much a real scanner's repeats save with remembered refusals, and whether 5 seconds and 256 are right. Both are estimates |
+| Load | 1,000 requests at once on a real server with 1 vCPU, with the health check of 10 seconds. On 2027-01-01 a desktop CPU held to about a third of one core let nothing pass and gave no `502` or `504`, in 4 runs on `strict` |
 | Installation | HTTPS with a certificate resolver |
 | Installation | An existing Traefik instead of the one in `deploy/` |
 | Installation | Updating to a newer version with `git checkout` |

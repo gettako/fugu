@@ -42,6 +42,8 @@ Start every service in `monitor` and look at its events before you switch to `bl
 
 - While Fugu or CrowdSec is down, requests pass. A service that fails closed answers `503` instead.
   In monitor mode only Fugu itself being down has this effect.
+- Traefik takes a Fugu that does not answer its health check within 10 seconds for down. A flood that
+  keeps Fugu busy for longer lets requests pass. Let a service fail closed if that must not happen.
 - New rules need a reload of CrowdSec. In a test with Tako, requests passed unchecked for 3.2 seconds.
   A service that fails closed refuses them during that time.
 - A request that reaches the container without Traefik is not checked, for example through a port you

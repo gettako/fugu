@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A flood no longer sends attacks around Fugu.** Traefik gave its health check 500 ms. With 1,000
+  requests at once on a small server Fugu answered later, so Traefik took it for down. Set
+  `timeout: 10s` and `dialTimeout: 5s` in your route file, as in `deploy/config.example`. (#3)
+
 ## [0.2.0] - 2026-12-31
 
 Each archive below holds the image `fugu:0.2.0` for one architecture. `docker load` reads it as it is.
