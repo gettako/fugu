@@ -56,8 +56,8 @@ Start every service in `monitor` and look at its events before you switch to `bl
 - **gRPC,** because it needs HTTP/2 up to the service and Fugu speaks HTTP/1.1. **From the code.**
 - **Anything but HTTP,** such as a database port.
 - **Upgrades other than WebSocket.** **From the code.**
-- **Answers that take longer than 60 seconds to begin,** with Tako or the route file in `deploy/`.
-  Traefik answers `504`.
+- **Answers that take longer than 60 seconds to begin,** with the route file in `deploy/`, until you
+  raise its `responseHeaderTimeout`. Traefik answers `504`.
 
 ## What it costs
 
