@@ -14,8 +14,9 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run. Every other run has a group of its own and ends.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -74,11 +75,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       packages: write
     steps:
       - env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           IMAGE: ghcr.io/gettako/fugu:nightly
         run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1" --jq '.workflow_runs[0].id')
+          if [ "$newest" != "$GITHUB_RUN_ID" ]; then
+            echo "A newer commit of main has its own run, so nightly is left to that one."
+            exit 0
+          fi
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx imagetools create -t "$IMAGE" "$IMAGE-$GITHUB_SHA-amd64" "$IMAGE-$GITHUB_SHA-arm64"
