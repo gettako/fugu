@@ -55,8 +55,9 @@ containers.
    it is acknowledged; the `id` removes doubles. Lines are lost when Docker rotates the log, or
    replaces the container, before the agent has read them.
 6. **Events hold personal data:** the visitor's address, and paths and queries that can contain a
-   name or a reset code. `path` never includes `query`. The master keeps them for 14 days (D6,
-   `TAKO_FUGU_EVENT_DAYS`), 100,000 at most. The agent does not write them to its own log.
+   name or a reset code. `path` never includes `query`. The master keeps them for 14 days (D6),
+   or as long as chosen in the console or with `TAKO_FUGU_EVENT_DAYS`, 100,000 at most. The agent
+   does not write them to its own log.
 
 ## Bans
 

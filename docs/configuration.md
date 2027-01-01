@@ -1,7 +1,8 @@
 # Configuration
 
-Fugu reads a few environment variables at the start and its policy from a JSON file. Later Tako
-will write that file. To set everything up, start with the [installation](installation.md).
+Fugu reads a few environment variables at the start and its policy from a JSON file. With
+Tako, its agent writes that file. To set up Fugu without it, start with the
+[installation](installation.md).
 
 ## Environment
 
@@ -43,7 +44,7 @@ Only Traefik should be able to reach Fugu: it trusts the headers Traefik sets.
 | `branding` | `true` | Whether the [pages](#pages) name Fugu and Tako |
 | `rules` | none | Whom to let in or refuse before CrowdSec is asked, see [Rules](#rules) |
 | `lists` | none | Addresses under a name, for the rules, see [Lists](#lists) |
-| `backend` | from the route | `http://host:port` of the service. Without it the route has to name it, see [Traefik](#traefik) |
+| `backend` | from the route | `http://host:port` or `https://host` of the service. Without it the route has to name it, see [Traefik](#traefik) |
 | `mode` | `monitor` | `off`, `monitor` (only report) or `block` |
 | `profile` | `standard` | `standard` or `strict` |
 | `exclusions` | none | Rules that do not apply to a path of this service, or to one field on it |
@@ -199,6 +200,9 @@ Keep the `timeout` of the health check at `10s` and the `dialTimeout` at `5s`. O
 requests around Fugu, and a flood can keep it busy for seconds. A Fugu that stopped is noticed within
 about a second all the same.
 
+With `responseHeaderTimeout: 60s`, as in `deploy/config.example`, a visitor gets `504` from Traefik when
+the service takes longer than that to begin its answer. Raise it for a service that needs more time.
+
 A route can also name the backends of a service that has none in the policy, separated by spaces.
 Fugu takes turns between them:
 
@@ -299,6 +303,7 @@ These are fixed and need no setting. What Fugu lets through or wrongly refuses i
 | Inspected part of a body | 128 KB | The rest passes unseen, with a `body_truncated` event |
 | Text, form, JSON or XML with `strict` | 32 KB, less on a [small or busy CPU](limitations.md#honest-requests-it-refuses) | `413` in block mode, with a `body_too_large_blocked` event |
 | Headers of a request | 32 KB | `431` |
+| Time to send the inspected part of a body | 60 seconds | `408` |
 | Time for a verdict | 150 ms | `503` in block mode |
 | Requests with CrowdSec at once, for each profile | 8, and 3 per visitor | They wait for a place |
 | Large requests with CrowdSec at once | 2 with `strict` | They wait for a place |
