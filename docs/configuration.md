@@ -195,6 +195,10 @@ service when Fugu is down. For a service that fails closed, leave out the fallba
 `fail_closed`, which covers CrowdSec. See
 [`e2e/routes.yml`](../e2e/routes.yml).
 
+Keep the `timeout` of the health check at `10s` and the `dialTimeout` at `5s`. One missed check sends
+requests around Fugu, and a flood can keep it busy for seconds. A Fugu that stopped is noticed within
+about a second all the same.
+
 A route can also name the backends of a service that has none in the policy, separated by spaces.
 Fugu takes turns between them:
 

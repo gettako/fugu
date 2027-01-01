@@ -236,9 +236,18 @@ check "blocking resumes when the engine is back" yes "$back"
 check "fail closed answers again" 200 "$(code closed /)"
 check "the outage is logged once" 1 "$(($(outages) - before))"
 
+echo "== fugu is too busy to answer"
+dc pause fugu >/dev/null 2>&1
+sleep 4
+code standard /.env >"$tmp/busy" &
+sleep 1
+dc unpause fugu >/dev/null 2>&1
+wait $!
+check "an attack waits and does not go around" 403 "$(cat "$tmp/busy")"
+
 echo "== fugu hangs"
 dc pause fugu >/dev/null 2>&1
-sleep 3
+sleep 13
 check "new requests fall back" 200 "$(code standard /)"
 check "fail closed stays closed" 503 "$(code closed /)"
 dc unpause fugu >/dev/null 2>&1

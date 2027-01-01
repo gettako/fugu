@@ -17,8 +17,8 @@ http:
     fugu:
       loadBalancer:
         servers: [{url: "http://fugu:8480"}]
-        healthCheck: {path: /healthz, interval: 1s, timeout: 500ms}
+        healthCheck: {path: /healthz, interval: 1s, timeout: 10s}
         serversTransport: fugu
     direct: {loadBalancer: {servers: [{url: "http://whoami"}]}}
   serversTransports:
-    fugu: {forwardingTimeouts: {dialTimeout: 1s, responseHeaderTimeout: 60s}}
+    fugu: {forwardingTimeouts: {dialTimeout: 5s, responseHeaderTimeout: 60s}}
