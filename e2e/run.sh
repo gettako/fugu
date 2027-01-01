@@ -53,7 +53,7 @@ events() { dc logs --no-log-prefix fugu; }
 memory() { docker stats --no-stream --format '{{.MemUsage}}' "$(dc ps -q fugu)"; }
 
 dc up -d --build --quiet-pull 2>&1 | tail -1
-until_code 120 403 standard /.env || { echo "the stack did not start"; dc logs --tail 30 crowdsec; exit 1; }
+until_code 300 403 standard /.env || { echo "the stack did not start"; dc logs --tail 30 crowdsec; exit 1; }
 until_code 60 403 strict "/?id=1'%20OR%20'1'='1" || { echo "strict did not start"; exit 1; }
 sqli="/?id=1'%20OR%20'1'='1"
 
@@ -235,8 +235,8 @@ codes=$(for _ in $(seq 20); do code standard /; echo; done | sort | uniq -c | xa
 check "requests pass while the engine is down" "20 200" "$codes"
 codes=$(for _ in $(seq 20); do code closed /; echo; done | sort | uniq -c | xargs)
 check "fail closed refuses while the engine is down" "20 503" "$codes"
-dc start crowdsec >/dev/null 2>&1
-until_code 60 403 standard /.env && back=yes || back=no
+dc start crowdsec >/dev/null 2>&1 # it checks all its rules online before it answers, which took up to 94 s
+until_code 300 403 standard /.env && back=yes || back=no
 check "blocking resumes when the engine is back" yes "$back"
 check "fail closed answers again" 200 "$(code closed /)"
 check "the outage is logged once" 1 "$(($(outages) - before))"
