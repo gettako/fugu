@@ -76,5 +76,5 @@ Start every service in `monitor` and look at its events before you switch to `bl
 
 Fugu is young, and how often it is wrong with real visitors is unknown. [Testing](TESTING.md) lists everything else that is not proven.
 
-Found a way around it that is not on this page? Report it privately, see
-[SECURITY.md](../SECURITY.md).
+Found a way around it that is not on this page? Report it privately, as the
+[security policy](../SECURITY.md) describes.
