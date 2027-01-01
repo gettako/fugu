@@ -15,6 +15,11 @@ src/            the proxy
   rules.rs      the matched rules in CrowdSec's answer
   policy.rs     the policy file
   exclusion.rs  rules that are switched off for a path
+  custom.rs     the rules of the operator, which come before the engine
+  list.rs       long lists of addresses for those rules
+  connect.rs    connections with one deadline for the name, TCP and TLS
+  recent.rs     refusals of the last seconds, so that a repeat costs no check
+  took.rs       how long the checks took, for the log
   budget.rs     limits the memory for requests that are sending a body
   ban.rs        addresses that are shut out for a while
   log.rs        events as JSON lines

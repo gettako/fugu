@@ -29,8 +29,8 @@
 
 > [!WARNING]
 > Fugu is young: start every service in monitor mode, and read its [limitations](docs/limitations.md).
-> Tako installs it as an experiment on its nightly channel, where each node downloads the
-> newest build of this repository.
+> In Tako it is an experiment. A release of Tako installs one fixed version of Fugu, and its nightly
+> channel the newest build of this repository.
 
 <p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/requests-dark.png"><img src="docs/images/requests-light.png" alt="The requests that Fugu caught, from all services, in the Tako console" width="100%"></picture>
@@ -46,8 +46,10 @@
   is refused.
 - **Lets you correct it.** Switch a single rule off for one path of one service.
 - **Shuts out repeat attackers,** if you turn that on for a service.
-- **Logs little.** Events name the address and the rule that matched, never a body, a cookie or an
-  auth header.
+- **Follows your own rules.** Allow or refuse requests by address, path, host, user agent or method,
+  before CrowdSec is asked.
+- **Logs little.** An event names the address and the rule that matched, with the query and the user
+  agent but without passwords and tokens. It never holds a body, a cookie or an auth header.
 
 ## How it works
 
@@ -73,7 +75,7 @@ flowchart LR
 
 </details>
 
-Fugu and CrowdSec run on every node that has a protected service. The rules are CrowdSec's; Fugu
+Fugu and CrowdSec run on each node where you install them. The rules are CrowdSec's; Fugu
 writes none of its own. Tako's master sets the policy but takes no part in requests, so protection
 continues while it is unreachable. Without Tako, Fugu reads its policy from a file.
 
@@ -87,7 +89,7 @@ continues while it is unreachable. Without Tako, Fugu reads its policy from a fi
     </td>
     <td width="50%" valign="top">
       <strong>Set it up for each service</strong><br>
-      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/service-dark.png"><img src="docs/images/service-light.png" alt="The settings of one service: mode, rules, bans and addresses that are never checked" width="100%"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/service-dark.png"><img src="docs/images/service-light.png" alt="The settings of one service: mode, detection, outages and bans" width="100%"></picture>
     </td>
   </tr>
   <tr>
