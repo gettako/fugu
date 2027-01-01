@@ -85,17 +85,17 @@ continues while it is unreachable. Without Tako, Fugu reads its policy from a fi
   <tr>
     <td width="50%" valign="top">
       <strong>Inspect a request</strong><br>
-      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/inspect-dark.png"><img src="docs/images/inspect-light.png" alt="One blocked request with its full address, the rules that matched and the sender" width="100%"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/inspect-dark.png"><img src="docs/images/inspect-light.png" alt="One blocked request with its sender, the part that matched and the rules" width="100%"></picture>
     </td>
     <td width="50%" valign="top">
       <strong>Set it up for each service</strong><br>
-      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/service-dark.png"><img src="docs/images/service-light.png" alt="The settings of one service: mode, detection, outages and bans" width="100%"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/service-dark.png"><img src="docs/images/service-light.png" alt="The settings of one service: mode, detection, outages, bans and rules" width="100%"></picture>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <strong>Skip a rule that is wrong</strong><br>
-      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/skip-rule-dark.png"><img src="docs/images/skip-rule-light.png" alt="The dialog that skips the matched rules for one path" width="100%"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/skip-rule-dark.png"><img src="docs/images/skip-rule-light.png" alt="The dialog that skips a rule in one field of a path" width="100%"></picture>
     </td>
     <td width="50%" valign="top">
       <strong>What a blocked visitor sees</strong><br>
