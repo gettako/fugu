@@ -149,10 +149,18 @@ async fn a_route_can_name_the_host_for_the_backend() {
         "the check sees what the visitor sent"
     );
 
+    // The name needs no DNS when the route gives its address.
+    let port = address.port();
+    let route =
+        format!("X-Fugu-Backend: host=panel.test:{port} http://127.0.0.1@panel.test:{port}\r\n");
+    let answer = bench.send("routed", "GET /x", &route, b"").await;
+    assert_eq!(status(&answer), 200);
+    assert_eq!(seen.header("host"), format!("panel.test:{port}"));
+
     // Without TLS on the other side, nothing may go out in the clear.
     let route = format!("X-Fugu-Backend: https://{address}\r\n");
     let answer = bench.send("routed", "GET /x", &route, b"").await;
-    assert_eq!((status(&answer), seen.calls()), (502, 1));
+    assert_eq!((status(&answer), seen.calls()), (502, 2));
 }
 
 #[tokio::test]
@@ -176,6 +184,7 @@ async fn a_route_with_a_wrong_backend_is_refused() {
         "X-Fugu-Backend: \r\n",
         "X-Fugu-Backend: ftp://a\r\n",
         "X-Fugu-Backend: http://a/path\r\n",
+        "X-Fugu-Backend: http://name@a\r\n",
         "X-Fugu-Backend: host=a\r\n",
         "X-Fugu-Backend: host=a/b http://127.0.0.1:1\r\n",
         "X-Fugu-Backend: host= http://127.0.0.1:1\r\n",

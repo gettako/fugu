@@ -213,6 +213,9 @@ X-Fugu-Backend: host=panel.example.com https://panel.example.com
   any other one with `502`.
 - **`host=`** comes first and is the `Host` that the backends get. Without it they get the one of the
   visitor. The check, the rules and the log always use the one of the visitor.
+- **An address before an `@`**, as in `https://192.0.2.7@panel.example.com` or
+  `https://2001:db8::7@panel.example.com`, is where Fugu connects, without asking the DNS. The
+  certificate still has to be for the name. Whoever writes the route keeps the address current.
 
 **Set both headers in the same middleware.** Traefik then replaces what a visitor sent. If only
 `X-Fugu-Service` were set, a visitor could choose where Fugu sends the request.

@@ -18,6 +18,8 @@ use tokio_rustls::{
     rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs, pki_types::ServerName},
 };
 
+use crate::policy::fixed_address;
+
 #[derive(Clone)]
 pub struct Connector {
     limit: Duration,
@@ -61,7 +63,12 @@ impl tower_service::Service<Uri> for Connector {
             let host = uri.host().unwrap_or_default();
             let host = host.trim_start_matches('[').trim_end_matches(']');
             let port = uri.port_u16().unwrap_or(if secure { 443 } else { 80 });
-            let stream = TcpStream::connect((host, port)).await?;
+            let stream = match fixed_address(&uri) {
+                Some(address) => {
+                    TcpStream::connect((address.map_err(io::Error::other)?, port)).await?
+                }
+                None => TcpStream::connect((host, port)).await?,
+            };
             stream.set_nodelay(true)?;
             if !secure {
                 return Ok(Stream::Plain(stream));
@@ -201,6 +208,26 @@ mod tests {
         assert!(wrong.unwrap_err().contains("not valid for name"));
         let unknown = read(&mut Connector::new(limit), localhost).await;
         assert!(unknown.unwrap_err().contains("UnknownIssuer"));
+    }
+
+    /// Nothing listens on the other addresses of this machine.
+    #[tokio::test]
+    async fn a_fixed_address_replaces_the_dns_but_not_the_certificate() {
+        let (port, roots) = server().await;
+        let mut trusting = Connector::trusting(roots, Duration::from_secs(5));
+        let right = format!("https://127.0.0.1@localhost:{port}");
+        assert_eq!(read(&mut trusting, right).await.as_deref(), Ok("hi"));
+
+        for elsewhere in ["127.0.0.2", "::1"] {
+            let uri = format!("https://{elsewhere}@localhost:{port}");
+            assert!(read(&mut trusting, uri).await.is_err(), "{elsewhere}");
+        }
+        let wrong = read(
+            &mut trusting,
+            format!("https://127.0.0.1@panel.test:{port}"),
+        )
+        .await;
+        assert!(wrong.unwrap_err().contains("not valid for name"));
     }
 
     #[tokio::test]

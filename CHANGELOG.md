@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A route can give the address of a backend beside its name**, as in
+  `https://192.0.2.7@panel.example.com`. Fugu then connects there without asking the DNS, and still
+  checks the certificate for the name.
+
 ## [0.2.0] - 2026-12-31
 
 Each archive below holds the image `fugu:0.2.0` for one architecture. `docker load` reads it as it is.

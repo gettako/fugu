@@ -2,7 +2,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    net::IpAddr,
+    net::{AddrParseError, IpAddr},
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -144,7 +144,16 @@ fn backend<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uri>, D::Err
 pub fn parse_backend(text: &str) -> Option<Uri> {
     let uri: Uri = text.parse().ok()?;
     let known = matches!(uri.scheme_str(), Some("http" | "https"));
-    (known && uri.path() == "/" && uri.query().is_none()).then_some(uri)
+    let plain = uri.path() == "/" && uri.query().is_none();
+    (known && plain && fixed_address(&uri).is_none_or(|ip| ip.is_ok())).then_some(uri)
+}
+
+/// What stands before an `@` in a backend: the address to connect to, whatever the DNS says about the
+/// name. It is part of the key of the connection pool, so services never share such a connection
+/// unless both the name and the address are the same.
+pub fn fixed_address(uri: &Uri) -> Option<Result<IpAddr, AddrParseError>> {
+    let (address, _) = uri.authority()?.as_str().rsplit_once('@')?;
+    Some(address.parse())
 }
 
 /// Reads the bans, and keeps the longest for each address.
@@ -238,6 +247,8 @@ mod tests {
             r#"{"backend":"ftp://app"}"#,
             r#"{"backend":"http://app/path"}"#,
             r#"{"backend":"app:3000"}"#,
+            r#"{"backend":"http://me:secret@app"}"#,
+            r#"{"backend":"http://@app"}"#,
             r#"{"backend":"http://app","mode":"blok"}"#,
             r#"{"backend":"http://app","fail_closed":"yes"}"#,
             r#"{"backend":"http://app","allow":["10.0.0.0/9"]}"#,
