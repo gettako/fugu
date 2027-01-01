@@ -9,4 +9,4 @@ http:
 
   serversTransports:
     fugu:
-      forwardingTimeouts: {dialTimeout: 5s, responseHeaderTimeout: 60s}
+      forwardingTimeouts: {dialTimeout: 5s}

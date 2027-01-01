@@ -7,6 +7,7 @@ use hyper_util::{
     client::legacy::connect::{Connected, Connection},
     rt::TokioIo,
 };
+use socket2::{SockRef, TcpKeepalive};
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     net::TcpStream,
@@ -17,6 +18,12 @@ use tokio_rustls::{
     client::TlsStream,
     rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs, pki_types::ServerName},
 };
+
+/// A service may take as long as it likes to answer. A server that is gone would look the same
+/// without these questions to it.
+const KEEP_ALIVE: TcpKeepalive = TcpKeepalive::new()
+    .with_time(Duration::from_secs(30))
+    .with_interval(Duration::from_secs(30));
 
 #[derive(Clone)]
 pub struct Connector {
@@ -63,6 +70,7 @@ impl tower_service::Service<Uri> for Connector {
             let port = uri.port_u16().unwrap_or(if secure { 443 } else { 80 });
             let stream = TcpStream::connect((host, port)).await?;
             stream.set_nodelay(true)?;
+            SockRef::from(&stream).set_tcp_keepalive(&KEEP_ALIVE)?;
             if !secure {
                 return Ok(Stream::Plain(stream));
             }
@@ -201,6 +209,19 @@ mod tests {
         assert!(wrong.unwrap_err().contains("not valid for name"));
         let unknown = read(&mut Connector::new(limit), localhost).await;
         assert!(unknown.unwrap_err().contains("UnknownIssuer"));
+    }
+
+    /// An answer has no deadline, so only this notices a backend whose server is gone.
+    #[tokio::test]
+    async fn a_connection_asks_whether_the_backend_is_still_there() {
+        let backend = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let uri = format!("http://{}", backend.local_addr().unwrap());
+        let mut connector = Connector::new(Duration::from_secs(5));
+        let stream = connector.call(uri.parse().unwrap()).await.unwrap();
+        let Stream::Plain(stream) = stream.into_inner() else {
+            panic!("no TLS was asked for");
+        };
+        assert!(SockRef::from(&stream).keepalive().unwrap());
     }
 
     #[tokio::test]

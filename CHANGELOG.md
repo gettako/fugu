@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A flood no longer sends attacks around Fugu.** Traefik gave its health check 500 ms. With 1,000
   requests at once on a small server Fugu answered later, so Traefik took it for down. Set
   `timeout: 10s` and `dialTimeout: 5s` in your route file, as in `deploy/config.example`. (#3)
+- **A slow service no longer gets `504` after 60 seconds.** It may take as long to begin its answer as it
+  does without Fugu. Remove `responseHeaderTimeout` from your route file, as in `deploy/config.example`.
+  Fugu now also notices a backend whose server is gone while a visitor waits. (gettako/tako#690)
 
 ## [0.2.0] - 2026-12-31
 

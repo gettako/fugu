@@ -200,8 +200,8 @@ Keep the `timeout` of the health check at `10s` and the `dialTimeout` at `5s`. O
 requests around Fugu, and a flood can keep it busy for seconds. A Fugu that stopped is noticed within
 about a second all the same.
 
-With `responseHeaderTimeout: 60s`, as in `deploy/config.example`, a visitor gets `504` from Traefik when
-the service takes longer than that to begin its answer. Raise it for a service that needs more time.
+Do not set a `responseHeaderTimeout`. Without it a service may take as long to begin its answer as it
+does without Fugu. With it, a visitor gets `504` from Traefik when the service needs more time.
 
 A route can also name the backends of a service that has none in the policy, separated by spaces.
 Fugu takes turns between them:
