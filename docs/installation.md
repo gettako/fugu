@@ -12,7 +12,7 @@ You need Linux, Docker with Compose, `git`, `curl` and `openssl`, and port 80 fr
 ## 1. Get Fugu
 
 ```bash
-git clone --branch v0.2.0 https://github.com/gettako/fugu.git && cd fugu/deploy
+git clone --branch v0.2.1 https://github.com/gettako/fugu.git && cd fugu/deploy
 ```
 
 All further commands run in this `deploy` folder. Your settings go into `.env` and `config/`, which
@@ -163,11 +163,11 @@ New rules, for example once a day. Requests pass unchecked while CrowdSec restar
 docker compose exec crowdsec sh -c 'cscli hub update && cscli hub upgrade' && docker compose restart crowdsec
 ```
 
-A new version of Fugu, here `v0.2.0`. The [releases](https://github.com/gettako/fugu/releases) name the
+A new version of Fugu, here `v0.2.1`. The [releases](https://github.com/gettako/fugu/releases) name the
 newest one:
 
 ```bash
-git fetch --tags && git checkout v0.2.0 && docker compose up -d --build
+git fetch --tags && git checkout v0.2.1 && docker compose up -d --build
 ```
 
 CrowdSec keeps its alerts, which hold query values and matched text, for 7 days. List them with
