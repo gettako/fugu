@@ -29,7 +29,8 @@ A timeout must not fail open: padding the body is enough to cause one, which mak
   stays bounded whatever the client sends.
 - **Protocol**: `Host`, hop-by-hop headers, HTTP/2, WebSocket upgrades and ambiguous framing
   (`Content-Length` with `Transfer-Encoding`) each need a test.
-- **Waits** all have a limit: engine, backend headers, idle connections.
+- **Waits** all have a limit: engine, connecting to a backend, idle connections. Only the answer of a
+  backend has none, as without Fugu. TCP keep-alive notices a backend whose server is gone.
 - **Events** hold the path. Only a request that matched a rule adds its user agent, and its query
   through `log::shown`, which leaves out credentials. Never store bodies, cookies, auth headers or matched values.
 - **Pages and JSON answers** show a request id and no rule details. Nothing a visitor sent goes into

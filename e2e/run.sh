@@ -93,6 +93,9 @@ check "nor a rule without an exclusion in the field" 403 \
   "$(code strict /edit --data-urlencode "text=1' UNION SELECT password FROM users--")"
 check "a field of a JSON body" "200 403" "$(json text) $(json body)"
 
+code standard "/?wait=65s" -m 100 >"$tmp/slow" & # ends at about the same time as the ban below
+slow=$!
+
 echo "== bans"
 for _ in $(seq 9); do code banning /.env >/dev/null; done
 check "nine attacks do not ban" 200 "$(code banning /)"
@@ -102,6 +105,8 @@ check "a forged address does not escape the ban" 403 "$(code banning / -H 'X-For
 check "another service stays open" 200 "$(code standard /)"
 until_code 70 200 banning / && over=yes || over=no
 check "the ban ends" yes "$over"
+wait $slow
+check "an answer may take 65 seconds to begin" 200 "$(cat "$tmp/slow")"
 check "the ban is logged once" 1 "$(events | grep -c '"action":"banned"' || true)"
 
 address=$(events | grep '"action":"banned"' | sed 's/.*"client_ip":"\([^"]*\)".*/\1/')

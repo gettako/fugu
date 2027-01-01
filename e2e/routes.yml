@@ -21,4 +21,4 @@ http:
         serversTransport: fugu
     direct: {loadBalancer: {servers: [{url: "http://whoami"}]}}
   serversTransports:
-    fugu: {forwardingTimeouts: {dialTimeout: 5s, responseHeaderTimeout: 60s}}
+    fugu: {forwardingTimeouts: {dialTimeout: 5s}}
