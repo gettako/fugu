@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2027-01-02
+
+Each archive below holds the image `fugu:0.2.1` for one architecture. `docker load` reads it as it is.
+
 ### Fixed
 
 - **A flood no longer sends attacks around Fugu.** Traefik gave its health check 500 ms. With 1,000
