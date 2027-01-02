@@ -19,7 +19,8 @@ On 2027-01-02 the limits listed under CrowdSec were the same when it was asked w
 
 ## Honest requests it refuses
 
-Start every service in `monitor` and look at its events before you switch to `block`.
+Start every service in `monitor` and look at its events before you switch to `block`. Before you switch a
+service that blocks from `standard` to `strict`, [try it](configuration.md#trying-strict).
 
 ### Because of CrowdSec and its rules
 

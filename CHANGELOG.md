@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Try `strict` without blocking.** With `try_strict_until` in the policy, a service on `standard` stays
+  protected as it is, and the log says which requests `strict` would have refused. The check runs after the
+  request went on, so no visitor waits for it. (gettako/tako#526)
+
 ## [0.2.1] - 2027-01-02
 
 Each archive below holds the image `fugu:0.2.1` for one architecture. `docker load` reads it as it is.

@@ -10,7 +10,7 @@ Tako, its agent writes that file. To set up Fugu without it, start with the
 | --- | --- | --- |
 | `FUGU_APPSEC_URL` | required | CrowdSec AppSec listener for the `standard` profile |
 | `FUGU_APPSEC_KEY` | required | CrowdSec bouncer key |
-| `FUGU_APPSEC_STRICT_URL` | none | Listener for the `strict` profile, required once a service uses it |
+| `FUGU_APPSEC_STRICT_URL` | none | Listener for the `strict` profile, required once a service uses or [tries](#trying-strict) it |
 | `FUGU_POLICY` | `/etc/fugu/policy.json` | Path of the policy file |
 | `FUGU_LISTEN` | `0.0.0.0:8480` | Address Fugu listens on |
 
@@ -47,6 +47,7 @@ Only Traefik should be able to reach Fugu: it trusts the headers Traefik sets.
 | `backend` | from the route | `http://host:port` or `https://host` of the service. Without it the route has to name it, see [Traefik](#traefik) |
 | `mode` | `monitor` | `off`, `monitor` (only report) or `block` |
 | `profile` | `standard` | `standard` or `strict` |
+| `try_strict_until` | never | Until when to log what `strict` would refuse, in seconds since 1970, see [Trying strict](#trying-strict) |
 | `exclusions` | none | Rules that do not apply to a path of this service, or to one field on it |
 | `fail_closed` | `false` | Whether requests are refused with `503` while CrowdSec is down, in block mode |
 | `ban` | never | How long to shut out an address that keeps attacking, such as `30m` or `4h` |
@@ -83,6 +84,22 @@ reason and what to send to the site owner. It never says which rule matched. A c
 | `unreachable` | `502` | `domain` and `time` instead of `ip` and `request_id` |
 
 `request_id` is the `id` of the event.
+
+### Trying strict
+
+With `try_strict_until`, a service on `standard` stays as protected as it is, and the log says what
+`strict` would have refused:
+
+| `action` | `strict` would have answered |
+| --- | --- |
+| `strict_would_block` | `403`, with the `rules` that matched |
+| `strict_body_too_large` | `413` |
+| `strict_timeout` | `503`, because the check took longer than 150 ms |
+
+Every request that passed `standard` is checked a second time, after it went on to the service. No visitor
+waits for that, and it counts for no ban. Your exclusions apply, and requests that a [rule](#rules)
+allows or watches are left out. CrowdSec needs the memory and CPU of `strict` meanwhile. Only one of
+these checks runs at a time and 32 wait, so on a busy service some requests are not tried.
 
 ### Exclusions
 
@@ -244,6 +261,7 @@ Fugu writes JSON lines to stdout.
 | `body_too_large_blocked` | no, `413` |
 | `body_too_large` | yes and unchecked, monitor mode |
 | `body_truncated` | yes, only the first 128 KB were inspected |
+| `strict_would_block`, `strict_body_too_large`, `strict_timeout` | yes, see [Trying strict](#trying-strict) |
 
 A ban is logged once, when it begins. The requests it refuses are not logged; their page shows the
 `id` of the ban and when it ends.

@@ -47,7 +47,8 @@ async fn run() -> Result<(), String> {
         )?,
         strict: var("FUGU_APPSEC_STRICT_URL")
             .map(|value| engine(Profile::Strict, "FUGU_APPSEC_STRICT_URL", value))
-            .transpose()?,
+            .transpose()?
+            .map(Arc::new),
     };
     let fugu = Arc::new(Fugu::new(Policy::load(&path)?, engines, log.clone())?);
 

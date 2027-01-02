@@ -54,6 +54,10 @@ pub struct Service {
     /// The ids of bans that end now, though Fugu began them itself.
     #[serde(default)]
     pub lifted: HashSet<String>,
+    /// Until then, in seconds since 1970, what passed the standard profile is checked with the strict
+    /// one too. That only goes to the log.
+    #[serde(default)]
+    pub try_strict_until: Option<u32>,
     /// Refuses requests while the engine is down, in block mode.
     #[serde(default)]
     pub fail_closed: bool,
@@ -91,11 +95,20 @@ impl Policy {
     pub fn needs_strict(&self) -> bool {
         self.services
             .values()
-            .any(|s| s.mode != Mode::Off && s.profile == Profile::Strict)
+            .any(|s| s.mode != Mode::Off && (s.profile == Profile::Strict || s.tries_strict()))
     }
 }
 
 impl Service {
+    /// Whether requests are checked with the strict profile for the log alone.
+    pub fn tries_strict(&self) -> bool {
+        let until = |seconds: u32| UNIX_EPOCH + Duration::from_secs(seconds.into());
+        self.profile == Profile::Standard
+            && self
+                .try_strict_until
+                .is_some_and(|seconds| SystemTime::now() < until(seconds))
+    }
+
     /// The id of the ban the policy holds against this address, and how much longer it lasts.
     pub fn shuts_out(&self, ip: IpAddr) -> Option<(String, Duration)> {
         let ban = self.bans.get(&who(ip))?;

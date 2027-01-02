@@ -123,11 +123,13 @@ pub struct Bench {
     pub stop: Option<oneshot::Sender<()>>,
 }
 
-/// The engine blocks "evil", stalls on "slow" and fails on "broken", in the URI or the body.
+/// The engine blocks "evil", stalls on "slow" and fails on "broken", in the URI or the body. At
+/// `/strict` it also blocks "subtle" and is late with "late".
 pub async fn engine(seen: Arc<Seen>) -> SocketAddr {
     http(move |request| {
         let seen = seen.clone();
         async move {
+            let strict = request.uri().path() == "/strict";
             let (headers, body) = seen.record(request).await;
             let mut text = headers["x-crowdsec-appsec-uri"].as_bytes().to_vec();
             text.extend_from_slice(&body);
@@ -135,7 +137,11 @@ pub async fn engine(seen: Arc<Seen>) -> SocketAddr {
             if has("slow") {
                 sleep(Duration::from_secs(2)).await;
             }
+            if strict && has("late") {
+                sleep(Duration::from_millis(200)).await;
+            }
             match () {
+                () if strict && has("subtle") => answer(403, ENGINE_BLOCKS),
                 () if has("broken") => answer(500, ""),
                 () if has("evil") => answer(403, ENGINE_BLOCKS),
                 () => answer(200, r#"{"action":"allow","http_status":200}"#),
@@ -238,6 +244,9 @@ impl Bench {
                 "block": {"backend": "http://B", "mode": "block"},
                 "strict": {"backend": "http://B", "mode": "block", "profile": "strict"},
                 "strict-monitor": {"backend": "http://B", "profile": "strict"},
+                "strict-tried": {"backend": "http://B", "mode": "block", "ban": "4h", "try_strict_until": 4102444800,
+                    "exclusions": [{"path": "/notes/*", "rule": "native_rule:942100"}]},
+                "strict-tried-before": {"backend": "http://B", "mode": "block", "try_strict_until": 1600000000},
                 "monitor": {"backend": "http://B"},
                 "closed": {"backend": "http://B", "mode": "block", "fail_closed": true},
                 "closed-monitor": {"backend": "http://B", "fail_closed": true},
@@ -267,17 +276,17 @@ impl Bench {
 
         let lines = Lines::default();
         let log = Arc::new(Log::new(lines.clone()));
-        let ask = |profile| {
+        let ask = |profile, path| {
             Engine::new(
                 profile,
-                format!("http://{engine_address}/").parse().unwrap(),
+                format!("http://{engine_address}/{path}").parse().unwrap(),
                 HeaderValue::from_static("secret-key"),
                 log.clone(),
             )
         };
         let engines = Engines {
-            standard: ask(Profile::Standard),
-            strict: strict.then(|| ask(Profile::Strict)),
+            standard: ask(Profile::Standard, ""),
+            strict: strict.then(|| Arc::new(ask(Profile::Strict, "strict"))),
         };
         let handle = Arc::new(Fugu::new(policy, engines, log).unwrap());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

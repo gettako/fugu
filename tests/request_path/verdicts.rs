@@ -503,3 +503,85 @@ async fn an_address_on_a_list_is_refused_unless_nobody_knows_it() {
     }
     assert!(!bench.events().await.contains("01LIST"));
 }
+
+#[tokio::test]
+async fn trying_strict_only_writes_to_the_log() {
+    let bench = Bench::with_strict().await;
+    let agent = "User-Agent: Mozilla/5.0\r\n";
+    // More than the ten in a minute that a ban takes.
+    for _ in 0..12 {
+        let answer = bench
+            .send("strict-tried", "GET /subtle?q=a&token=hunter2", agent, b"")
+            .await;
+        assert_eq!(status(&answer), 200);
+    }
+    assert_eq!(bench.get("strict-tried", "/evil").await, 403, "standard");
+    assert_eq!(bench.get("strict-tried", "/fine").await, 200);
+    assert_eq!(bench.get("strict-tried", "/broken").await, 200);
+    sleep(Duration::from_millis(100)).await;
+
+    let events = bench.events().await;
+    let lines: Vec<serde_json::Value> = events
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let of = |action: &str| lines.iter().filter(|l| l["action"] == action).count();
+    assert_eq!(of("strict_would_block"), 12, "{events}");
+    assert_eq!(of("blocked"), 1, "{events}");
+    assert_eq!(of("banned"), 0, "{events}");
+    let event = lines
+        .iter()
+        .find(|l| l["action"] == "strict_would_block")
+        .unwrap();
+    assert_eq!(event["path"], "/subtle");
+    assert_eq!(event["query"], "q=a&token=***");
+    assert_eq!(event["user_agent"], "Mozilla/5.0");
+    assert_eq!(event["rules"][0]["name"], "native_rule:942100");
+    assert!(event.get("status").is_none());
+}
+
+#[tokio::test]
+async fn trying_strict_does_not_keep_a_visitor_waiting() {
+    let bench = Bench::with_strict().await;
+    let started = Instant::now();
+    assert_eq!(bench.get("strict-tried", "/late").await, 200);
+    assert!(started.elapsed() < Duration::from_millis(150));
+    sleep(Duration::from_millis(300)).await;
+    let events = bench.events().await;
+    assert!(events.contains(r#""action":"strict_timeout""#), "{events}");
+}
+
+#[tokio::test]
+async fn trying_strict_takes_exclusions_and_ends() {
+    let bench = Bench::with_strict().await;
+    assert_eq!(bench.get("strict-tried", "/notes/subtle").await, 200);
+    sleep(Duration::from_millis(50)).await;
+    assert_eq!(bench.engine.calls(), 2);
+    let sent = bench.engine.header("x-fugu-exclude");
+    assert_eq!(sent, "native_rule:942100");
+
+    assert_eq!(bench.get("strict-tried-before", "/subtle").await, 200);
+    sleep(Duration::from_millis(50)).await;
+    assert_eq!(bench.engine.calls(), 3, "only the standard profile");
+}
+
+#[tokio::test]
+async fn trying_strict_reports_long_text_without_a_check() {
+    let bench = Bench::with_strict().await;
+    let body = vec![b'a'; fugu::TEXT_LIMIT + 1];
+    let headers = format!(
+        "Content-Length: {}\r\nContent-Type: application/json\r\n",
+        body.len()
+    );
+    let answer = bench
+        .send("strict-tried", "POST /form", &headers, &body)
+        .await;
+    assert_eq!(status(&answer), 200);
+    assert_eq!(bench.backend.body().len(), body.len());
+    assert_eq!(bench.engine.calls(), 1, "only the standard profile");
+    let events = bench.events().await;
+    assert!(
+        events.contains(r#""action":"strict_body_too_large""#),
+        "{events}"
+    );
+}

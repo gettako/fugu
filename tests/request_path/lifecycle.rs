@@ -7,11 +7,12 @@ use crate::bench::{Bench, status};
 #[tokio::test]
 async fn a_policy_that_cannot_be_applied_changes_nothing() {
     let bench = Bench::new().await;
-    let policy = serde_json::from_str(
-        r#"{"revision":8,"services":{"block":{"backend":"http://a","profile":"strict"}}}"#,
-    )
-    .unwrap();
-    assert!(bench.handle.apply(policy).is_err());
+    for strict in [r#""profile":"strict""#, r#""try_strict_until":4102444800"#] {
+        let policy =
+            format!(r#"{{"revision":8,"services":{{"block":{{"backend":"http://a",{strict}}}}}}}"#);
+        let policy = serde_json::from_str(&policy).unwrap();
+        assert!(bench.handle.apply(policy).is_err(), "{strict}");
+    }
     assert_eq!(bench.get("block", "/evil").await, 403);
 
     let empty = serde_json::from_str(r#"{"revision":9,"services":{}}"#).unwrap();
