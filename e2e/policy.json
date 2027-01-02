@@ -14,6 +14,7 @@
         { "path": "/edit", "rule": "native_rule:942100", "field": "ARGS.json.text" }
       ]
     },
+    "trying": { "backend": "http://whoami", "mode": "block", "ban": "1m", "try_strict_until": 4102444800 },
     "closed": { "backend": "http://whoami", "mode": "block", "fail_closed": true },
     "banning": { "backend": "http://whoami", "mode": "block", "ban": "1m" },
     "monitor": { "backend": "http://whoami", "profile": "strict" }

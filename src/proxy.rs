@@ -35,7 +35,7 @@ use crate::{
     budget::Budget,
     connect::Connector,
     custom::{self, Action, Matches, Seen},
-    engine::{Engine, Question, Verdict},
+    engine::{self, Engine, Question, Verdict},
     headers::{ask_for_websocket, client_ip, frame, is_text, is_websocket, strip_hop_by_hop},
     log::{self, Event, Log, RequestInfo},
     page::{self, Visitor, Why},
@@ -76,7 +76,7 @@ enum Unchecked {
 
 pub struct Engines {
     pub standard: Engine,
-    pub strict: Option<Engine>,
+    pub strict: Option<Arc<Engine>>,
 }
 
 pub struct Fugu {
@@ -297,6 +297,7 @@ impl Fugu {
                     return self.refuse(why, &id, &visitor, body.into_rest());
                 }
             } else {
+                let also_strict = rule.is_none() && service.tries_strict();
                 let question = Question {
                     client_ip,
                     method: &parts.method,
@@ -307,7 +308,10 @@ impl Fugu {
                     exclude: service.excluded(path.path()),
                     exclude_fields: service.excluded_fields(path.path()),
                 };
-                if let Some((why, id)) = self.judge(service, mode, ban, question, info).await {
+                if let Some((why, id)) = self
+                    .judge(service, mode, ban, also_strict, question, info)
+                    .await
+                {
                     return self.refuse(why, &id, &visitor, body.into_rest());
                 }
             }
@@ -364,6 +368,7 @@ impl Fugu {
         service: &Service,
         mode: Mode,
         ban: Option<Duration>,
+        also_strict: bool,
         question: Question<'_>,
         info: RequestInfo,
     ) -> Option<(Why, String)> {
@@ -372,7 +377,7 @@ impl Fugu {
             Profile::Strict => self
                 .engines
                 .strict
-                .as_ref()
+                .as_deref()
                 .expect("checked with the policy"),
         };
         let started = Instant::now();
@@ -414,6 +419,9 @@ impl Fugu {
             Verdict::Block(rules) => std::mem::take(rules),
             _ => Vec::new(),
         };
+        if also_strict && matches!(verdict, Verdict::Allow) {
+            self.try_strict(service, &request, body.clone(), info.clone());
+        }
         let block = mode == Mode::Block;
         let closed = block && service.fail_closed;
         // Honest requests that are logged for another reason keep theirs to themselves.
@@ -464,6 +472,72 @@ impl Fugu {
             self.count(block, length, info);
         }
         refusal.map(|why| (why, id))
+    }
+
+    /// Logs what the strict profile would refuse, while the request goes on.
+    fn try_strict(
+        &self,
+        service: &Service,
+        request: &recent::Request<'_>,
+        body: Bytes,
+        info: RequestInfo,
+    ) {
+        let log = self.log.clone();
+        let report = move |action, rules, query, user_agent, took: Option<Duration>| {
+            log.write(Event {
+                id: Some(Ulid::generate().to_string()),
+                action,
+                request: Some(info),
+                query,
+                user_agent,
+                rules,
+                engine_ms: took.map(|took| took.as_millis() as u64),
+                ..Event::default()
+            });
+        };
+        if is_text(request.headers) && body.len() > body::TEXT_LIMIT {
+            return report("strict_body_too_large", Vec::new(), None, None, None);
+        }
+        let Some(engine) = self.engines.strict.clone() else {
+            return;
+        };
+        let Some(wait) = engine.may_look() else {
+            return;
+        };
+        let (headers, uri) = (request.headers.clone(), request.uri.to_owned());
+        let (client_ip, version) = (request.client_ip, request.version);
+        let method = request.method.clone();
+        let path = uri.split_once('?').map_or(&*uri, |(path, _)| path);
+        let exclude = service.excluded(path);
+        let exclude_fields = service.excluded_fields(path);
+        tokio::spawn(async move {
+            let question = Question {
+                client_ip,
+                method: &method,
+                uri: &uri,
+                version,
+                headers: &headers,
+                body,
+                exclude,
+                exclude_fields,
+            };
+            let (verdict, took) = engine.look(question).await;
+            drop(wait);
+            match verdict {
+                Verdict::Block(rules) => {
+                    let query = uri.split_once('?').map(|(_, query)| log::shown(query));
+                    let agent = headers.get(header::USER_AGENT);
+                    let agent =
+                        agent.map(|value| log::cut(lossy(Some(value)), log::MAX_USER_AGENT));
+                    report("strict_would_block", rules, query, agent, Some(took));
+                }
+                // With a visitor who waits, it would have been refused by then.
+                Verdict::Allow if took > engine::BUDGET => {
+                    report("strict_timeout", Vec::new(), None, None, Some(took));
+                }
+                _ => {}
+            }
+        });
     }
 
     /// Reports a request that the engine is not asked about, and refuses it in block mode.

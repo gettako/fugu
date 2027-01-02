@@ -48,6 +48,8 @@ const LARGE: usize = 2048;
 const LARGE_AT_ONCE: usize = 2;
 /// One less than the engine works on at the same time, so one visitor cannot stop it for all others.
 const PER_VISITOR: usize = 3;
+/// Requests that wait to be looked at without a visitor who waits. Beyond it they are left out.
+const LOOKS: usize = 32;
 /// When to stop counting on an answer.
 const LOST: Duration = Duration::from_secs(30);
 
@@ -99,6 +101,9 @@ pub struct Engine {
     client: Client<Connector, Full<Bytes>>,
     breaker: Mutex<Breaker>,
     places: Arc<Places>,
+    looks: Arc<Semaphore>,
+    /// One at a time, so they hardly slow down the requests of visitors.
+    looking: tokio::sync::Mutex<()>,
     log: Arc<Log>,
 }
 
@@ -188,6 +193,8 @@ impl Engine {
                 large,
                 visitors: Mutex::default(),
             }),
+            looks: Arc::new(Semaphore::new(LOOKS)),
+            looking: tokio::sync::Mutex::default(),
             log,
         }
     }
@@ -227,6 +234,26 @@ impl Engine {
             Verdict::Timeout | Verdict::Skipped => {}
         }
         verdict
+    }
+
+    /// A place to wait for `look`, or `None` when too many wait.
+    pub fn may_look(&self) -> Option<OwnedSemaphorePermit> {
+        self.looks.clone().try_acquire_owned().ok()
+    }
+
+    /// Asks for a verdict that decides nothing, and says how long the engine took. Its failures do not
+    /// count, and it has the time that the engine needs.
+    pub async fn look(&self, mut question: Question<'_>) -> (Verdict, Duration) {
+        let Ok(uri) = HeaderValue::from_bytes(question.uri.as_bytes()) else {
+            return (Verdict::Block(Vec::new()), Duration::ZERO);
+        };
+        let _one = self.looking.lock().await;
+        let _place = self.places.take(question.client_ip, question.size()).await;
+        let fields = std::mem::take(&mut question.exclude_fields);
+        let started = Instant::now();
+        let call = judge(self.client.clone(), self.request(question, uri), fields);
+        let verdict = timeout(LOST, call).await.unwrap_or(Verdict::Timeout);
+        (verdict, started.elapsed())
     }
 
     fn request(&self, q: Question<'_>, uri: HeaderValue) -> Request<Full<Bytes>> {

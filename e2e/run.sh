@@ -140,6 +140,16 @@ code strict / --data "my password is hunter2' UNION SELECT password FROM users--
 sleep 0.5
 check "a body that poses as a name stays out of the log" 0 "$(events | grep -c hunter2 || true)"
 
+echo "== trying strict"
+tried() { events | grep '"service":"trying"' | grep -c "\"action\":\"$1\".*$2" || true; }
+for _ in $(seq 12); do code trying "$sqli" >/dev/null; done
+check "what only strict finds passes, and bans nobody" 200 "$(code trying "$sqli")"
+check "a known hole is still blocked" 403 "$(code trying /.env)"
+check "an honest request passes" 200 "$(code trying /products/42)"
+sleep 1
+check "the log says what strict would refuse" 13 "$(tried strict_would_block native_rule:942100)"
+check "and nothing about the others" 13 "$(tried 'strict_[a-z_]*' '')"
+
 echo "== repeated attacks"
 check "a repeated attack is still blocked" "403 403" "$(code standard /repeat/.env) $(code standard /repeat/.env)"
 sleep 0.5

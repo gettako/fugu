@@ -5,6 +5,7 @@ http:
     strict: {rule: "Host(`strict.test`)", middlewares: [strict], service: protected}
     monitor: {rule: "Host(`monitor.test`)", middlewares: [monitor], service: protected}
     banning: {rule: "Host(`banning.test`)", middlewares: [banning], service: protected}
+    trying: {rule: "Host(`trying.test`)", middlewares: [trying], service: protected}
     closed: {rule: "Host(`closed.test`)", middlewares: [closed], service: fugu}
   middlewares:
     standard: {headers: {customRequestHeaders: {X-Fugu-Service: standard}}}
@@ -12,6 +13,7 @@ http:
     monitor: {headers: {customRequestHeaders: {X-Fugu-Service: monitor}}}
     closed: {headers: {customRequestHeaders: {X-Fugu-Service: closed}}}
     banning: {headers: {customRequestHeaders: {X-Fugu-Service: banning}}}
+    trying: {headers: {customRequestHeaders: {X-Fugu-Service: trying}}}
   services:
     protected: {failover: {service: fugu, fallback: direct}}
     fugu:
