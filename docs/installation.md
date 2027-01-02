@@ -126,7 +126,8 @@ Behind Cloudflare or another proxy, Fugu sees the proxy's address as the visitor
 
 `standard` blocks known holes with few mistakes. `strict` adds the OWASP Core Rule Set, which also
 stops generic SQL injection and cross-site scripting. It costs more memory and time, makes more
-mistakes, and does not suit services that receive large JSON. See also
+mistakes, and does not suit services that receive large JSON. The docs of Tako
+[compare the two by attack](https://docs.gettako.dev/fugu/protect#detection). See also
 [Limitations](limitations.md).
 
 1. In `compose.yaml`, add `crowdsecurity/appsec-crs-inband` to `COLLECTIONS`, and to `fugu`:
