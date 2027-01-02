@@ -76,4 +76,6 @@ jobs:
           grep -q . notes.md || { echo "the changelog has nothing about $GITHUB_REF_NAME"; exit 1; }
           cd archives
           sha256sum fugu-v*.tar.gz >SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Fugu $GITHUB_REF_NAME" --notes-file ../notes.md fugu-v*.tar.gz SHA256SUMS
+          candidate=false
+          [[ "$GITHUB_REF_NAME" != *-rc.* ]] || candidate=true
+          gh release create "$GITHUB_REF_NAME" --prerelease="$candidate" --verify-tag --title "Fugu $GITHUB_REF_NAME" --notes-file ../notes.md fugu-v*.tar.gz SHA256SUMS
