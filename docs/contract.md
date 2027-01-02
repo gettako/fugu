@@ -62,11 +62,12 @@ containers.
 ## Bans
 
 Fugu begins bans by itself and reports each with an `id`. The master sends the bans that should hold
-back as `bans`, so that they last over a restart, together with the ones an operator adds. To lift one
-it leaves it out and names its `id` in `lifted`, until the ban would have ended. The `rules`
-of the policy come from the operator only, and Fugu never learns what a list of addresses in `lists`
-stands for. Neither needs the clocks of the servers to agree on when a
-ban began.
+back as `bans`, so that they last over a restart, together with the ones an operator adds and, with
+Tako Pro, those that began on two other services. Their `id` may be that of a ban of another
+service. To lift one it leaves it out and names its `id` in `lifted`, until the ban would have
+ended. The `rules` of the policy come from the operator only, and Fugu never learns what a list of
+addresses in `lists` stands for. Neither needs the clocks of the servers to agree on when a ban
+began.
 
 Behind a CDN, a ban would count the CDN as the visitor. The master therefore writes `trusted_proxies`
 from its environment variable `TAKO_FUGU_TRUSTED_PROXIES`.
