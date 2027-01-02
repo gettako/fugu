@@ -30,10 +30,11 @@ do not prove.
 
 ## Passed by hand
 
-Everything here is older than the first public commit.
+The rows of 2026-12-27 are older than the first public commit.
 
 | Date | What ran | What |
 | --- | --- | --- |
+| 2027-01-02 | Fugu | The 33,669 samples of [blazehttp](https://github.com/chaitin/blazehttp) at commit `dde33c98`, 575 attacks and 33,094 honest requests, through Traefik v3.8.3, Fugu 0.2.1 and CrowdSec v1.8.3 with the files of Tako v0.10.0 and the rules of that day, in block mode without bans. `standard` stopped 9 attacks (1.57%) and refused no honest request. `strict` stopped 400 (69.57%) and refused 4,585 honest requests with `403` (13.85%), 106 with `413` and 10 with `503`. `native_rule:920420` matched 3,573 of the 4,585. Without it 1,254 were left (3.79%) and the same 400 attacks were stopped, but the samples hardly try attacks in other body types, see [Limitations](limitations.md#attacks-it-lets-through). About 107 of the 175 attacks that passed `strict` have nothing hostile in their address or body. Most of the samples are requests to large websites and attacks on a practice application, not the traffic of a small service |
 | 2026-12-27 | Tako and Fugu | Two real servers, 2 vCPU with 4 GB and 1 vCPU with 2 GB, with Tako `nightly+2169abc`, CrowdSec v1.8.3 and Fugu built from its source on each. Passed: both profiles, Monitor and Block, a skipped rule, failing open and closed with CrowdSec and with Fugu stopped, a restart of the servers, a ban, an update over the air, both ways to uninstall, the console, and HTTPS with Let's Encrypt. Real scanners from the internet attacked the test domain, and all of the attacks that were seen were blocked. The block page of that day was replaced after it |
 | 2026-12-27 | Fugu | Memory with the limits Tako sets, without swap, two runs each. Ryzen 5 7640HS, kernel 7.0, Docker 29.10. Ordinary pages and JSON, no attacks, 240 to 1,000 requests a second from the same machine. CrowdSec, highest with file cache: `standard` 151 to 170 MB, `strict` 227 to 312 MB. In use while idle: 57 and 94 to 171 MB. Fugu: 14 MB at most. A rule update peaked at 138 and 244 MB. No container ran out of memory |
 | 2026-12-27 | Fugu | About 60 honest and hostile requests in different forms, on both profiles, and outages of CrowdSec and Fugu. The field limit, the methods and failing closed were changed after it and are in `e2e/run.sh`. The results are in [Limitations](limitations.md) |
