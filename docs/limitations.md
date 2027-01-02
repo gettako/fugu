@@ -14,7 +14,7 @@ Start every service in `monitor` and look at its events before you switch to `bl
 | --- | --- | --- | --- |
 | More than 10,000 fields in one JSON body or form | `standard` | `403` `too_many_args` | **No exclusion helps.** Send smaller parts, or use `monitor` or `allow` |
 | More than 1,000 fields | `strict` | `403` `too_many_args` | The same, or use `standard` |
-| Bodies of other types: `text/plain`, `application/octet-stream`, `application/vnd.api+json`, `application/graphql`, `application/x-protobuf` | `strict` | `403` `native_rule:920420` | Exclude the rule for `/*` |
+| Bodies of other types: `text/plain`, `application/octet-stream`, `application/vnd.api+json`, `application/graphql`, `application/x-protobuf` | `strict` | `403` `native_rule:920420` | Exclude the rule for the path that needs it, not for `/*`: such a body is [not searched](#attacks-it-lets-through) |
 | A body sent with `Content-Encoding: gzip` | `strict` | `403` `native_rule:920450` | Send it uncompressed |
 | Text that contains SQL or HTML, as in a blog editor or a documentation tool | `strict` | `403` | Exclude the rules in the event for that path |
 | Text, a form, JSON or XML of more than 32 KB | `strict` | `413` | Use `standard` for that service. File uploads as `multipart/form-data` may be larger |
@@ -31,6 +31,9 @@ Start every service in `monitor` and look at its events before you switch to `bl
 - **Headers of your own.** It passed in `X-Custom` too. In a cookie it was blocked.
 - **Everything after the first 128 KB of a body.** The event `body_truncated` tells you.
 - **A body without a `Content-Type`.**
+- **A body of another type, where you excluded `native_rule:920420`.** CrowdSec does not search it. On
+  2027-01-02 JSON with an SQL injection passed `strict` as `text/plain`, and many applications read such
+  a body as JSON all the same.
 - **Files.** A PHP script in an upload named `.jpg` passed `strict`; named `.php` it was blocked.
   Fugu is no virus scanner.
 - **Messages in a WebSocket.** Only the request that opens it is checked. **From the code.**
@@ -72,7 +75,9 @@ Start every service in `monitor` and look at its events before you switch to `bl
 
 ## What nobody knows yet
 
-Fugu is young, and how often it is wrong with real visitors is unknown. [Testing](TESTING.md) lists everything else that is not proven.
+Fugu is young, and how often it is wrong with real visitors is unknown. With public samples `standard`
+refused none of 33,094 honest requests and stopped 1.6% of the attacks. `strict` refused 14.2% and stopped
+69.6%. [Testing](TESTING.md) has the details, and lists everything else that is not proven.
 
 Found a way around it that is not on this page? Report it privately, as the
 [security policy](../SECURITY.md) describes.
