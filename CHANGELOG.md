@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0-rc.1] - 2027-01-02
+
+A release candidate, to be tested with Tako before 0.3.0. Each archive below holds the image
+`fugu:0.3.0-rc.1` for one architecture. `docker load` reads it as it is.
+
 ### Added
 
 - **Try `strict` without blocking.** With `try_strict_until` in the policy, a service on `standard` stays
